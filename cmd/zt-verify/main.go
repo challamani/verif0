@@ -38,6 +38,9 @@ Exit codes: 0 pass, 1 gate failed (CI), 2 usage or runtime error.
 Env: ZT_TOKEN_A / ZT_TOKEN_B supply probe tokens.
 `
 
+// set at release time via -ldflags "-X main.version=..."
+var version = "dev"
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -66,6 +69,9 @@ func run(ctx context.Context, args []string, out, errw io.Writer) int {
 		return cmdAssess(ctx, args[1:], out, errw)
 	case "probe":
 		return cmdProbe(ctx, args[1:], out, errw)
+	case "version", "--version":
+		fmt.Fprintln(out, "zt-verify", version)
+		return 0
 	case "help", "-h", "--help":
 		fmt.Fprint(out, usage)
 		return 0

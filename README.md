@@ -1,60 +1,67 @@
-# verif0 — `zt-verify`
+# zt-verify
 
-Deterministic Zero Trust scoring and vulnerability verification CLI (Go, Apache-2.0).
-Every finding cites an authoritative source: NIST SP 800-207, CISA ZTMM, OWASP Top 10:2025 / API Security Top 10:2023 / ASVS 5.0, MITRE CWE, CIS Kubernetes/Docker, SLSA, OSV.dev, CISA KEV.
+Deterministic vulnerability scanner and Zero Trust scorer (Go, standard library + `yaml.v3`).
+Findings cite NIST SP 800-207, CISA ZTMM, OWASP Top 10:2025 / API Top 10:2023 / ASVS 5.0, CWE, CIS, SLSA, OSV, CISA KEV.
 
-## Build & test
+## Install
+
+Download a binary from [Releases](../../releases) (checksums in `SHA256SUMS`, build provenance attested), or:
 
 ```bash
-make build   # bin/zt-verify
-make test    # vet + unit tests
-make e2e     # builds CLI, starts insecure + secure demo servers, node/device fixtures, asserts results
+go install github.com/challamani/verif0/cmd/zt-verify@latest   # or: make build -> bin/zt-verify
 ```
 
 ## Commands
 
-| Command | What it checks |
+| Command | Checks |
 | :-- | :-- |
-| `scan <path>...` | Source/Dockerfile rules, Kubernetes + Istio manifests (privileged, root, default-deny NetworkPolicy, RBAC wildcards, PERMISSIVE mTLS) |
-| `scan --osv` / `--kev` | Dependencies (`go.mod`, `requirements.txt`) via OSV.dev; `--kev` escalates CISA-KEV exploited CVEs |
-| `score --target URL` | Live endpoint: TLS version/cert, HSTS and headers, CORS, anonymous / forged-JWT (`alg=none`) access to `--protected` paths, optional `--require-mtls` |
-| `host [--root /]` | Node hardening (CIS): sysctl, sshd, Secure Boot, lockdown, TPM, disk encryption, AppArmor/SELinux, auditd, kubelet config, Docker daemon/socket |
-| `device --report f.json` | Device trust from an MDM/EDR export: managed, encrypted, patched, EDR alive, jailbreak, report freshness (missing signal = fail) |
-| `identity --issuer URL [--token JWT]` | OIDC discovery + JWKS (HTTPS, PKCE S256, no `none`/HMAC, RSA ≥2048, implicit/password grants, DPoP/mTLS binding) and token claims (`aud`, `exp`, lifetime, `amr`/`acr`, `cnf`) |
-| `cluster [--context C]` | Live Kubernetes via read-only `kubectl`: workloads, RBAC, Ingress TLS, PSA labels, NetworkPolicy, Istio mTLS, runtime sensor (Falco/Tetragon/Tracee); `--cosign-key` verifies image signatures |
-| `assess [paths] --target … --host-root … --device-report … --issuer … --cluster` | Runs every requested source and emits **one** Zero Trust score |
-| `probe --target URL --path /orders/{id} ...` | Two-tenant BOLA/IDOR proof (owner control request, then tenant A) |
+| `scan <path>...` | Code, Dockerfile, Kubernetes/Istio manifests; `--osv`/`--kev` for dependencies |
+| `score --target URL` | Live endpoint: TLS, headers, CORS, anonymous/forged-JWT access, optional mTLS |
+| `probe --target URL --path /o/{id}` | Two-tenant BOLA/IDOR proof (`ZT_TOKEN_A`/`ZT_TOKEN_B`) |
+| `host [--root /]` | Linux node hardening (CIS); reads files under `--root` |
+| `device --report f.json` | Device trust from MDM/EDR export |
+| `identity --issuer URL [--token JWT]` | OIDC discovery/JWKS and token claims |
+| `cluster [--context C]` | Live cluster via read-only `kubectl`; `--cosign-key` verifies image signatures |
+| `assess …` | Any combination of the above, one combined score |
 
-Gates on every command: `--format table|json|sarif`, `--fail-on SEV`, `--min-score N`; also `--insecure`, `--insecure` (local demos only).
-Exit codes: `0` pass · `1` gate failed · `2` error. Suppress a line with a `zt-ignore` comment.
-
-## CI/CD
+Gates on all commands: `--fail-on SEV`, `--min-score N`, `--format table|json|sarif`.
+Exit codes: `0` pass, `1` gate failed, `2` error (a failed feed or inconclusive probe is never a pass).
+Suppress a line with a `zt-ignore` comment.
 
 ```yaml
-- run: zt-verify scan --kev --fail-on high --format sarif . > zt.sarif
+- run: zt-verify scan --kev --fail-on high .
 - run: zt-verify score --target https://staging.example.com --protected /admin --min-score 70
-- run: zt-verify assess --kev --cluster --cosign-key cosign.pub --host-root / --min-score 70 .   # one combined score
-- run: zt-verify probe --target https://staging.example.com --path '/orders/{id}' --resource-b "$ID_B"   # tokens via ZT_TOKEN_A / ZT_TOKEN_B
 ```
 
 ## Scoring
 
-`pillar = max(0, 100 − Σ penalties)` (Critical 40, High 20, Medium 10, Low 3).
-Weights: Authentication 30, Entitlements 25, Traffic 20, Device 15, Visibility 10; only pillars a collector measured count.
-Circuit-breakers cap the total: **39** for plaintext transport, anonymous/forged access, BOLA, or KEV-exploited CVEs; **69** for untrusted/legacy TLS, root containers, missing default-deny NetworkPolicy, PERMISSIVE mTLS, unmanaged/unencrypted devices, unsigned images, empty passwords.
-Stages: Traditional <40 · Initial 40–69 · Advanced 70–89 · Optimal ≥90.
+Pillar = 100 − penalties (Critical 40, High 20, Medium 10, Low 3). Weights: Authentication 30, Entitlements 25, Traffic 20, Device 15, Visibility 10; only measured pillars count. Findings may cap the total at 39 or 69 (e.g. plaintext transport, BOLA, KEV CVE, root containers). Stages: <40 Traditional, 40–69 Initial, 70–89 Advanced, ≥90 Optimal.
 
-## Layout
+## Develop and test
 
-```
-cmd/zt-verify            CLI + exit-code gating
-pkg/schema               Finding/Evidence model, table + SARIF writers
-pkg/scoring              pillar scoring + circuit-breakers
-pkg/collectors/{code,env,vuln,runtime,host,device,identity,platform}
-examples/                vulnerable-app, secure-app, demo-server (HTTP + OIDC), node-hardened/weak rootfs, device reports
-scripts/e2e.sh           end-to-end check against the examples
+Requires Go (see `go.mod`); `kubectl` only for `cluster`.
+
+```bash
+make build     # bin/zt-verify
+make test      # go vet + unit tests
+make e2e       # demo servers + fixtures in examples/, asserts exit codes
+make dogfood   # scan this repo (needs network for OSV/KEV)
 ```
 
-## Roadmap
+Fixtures: `examples/vulnerable-app` and `secure-app` (manifests), `demo-server`, `node-*` (rootfs), `device/`.
+CI (`.github/workflows/ci.yml`) runs all of the above plus a live [kind](https://kind.sigs.k8s.io) cluster audit.
+Adding a rule or check: see [AGENTS.md](AGENTS.md) and `skills/`.
 
-Not yet implemented: OPA/Rego policy engine, Semgrep taint rules, call-graph reachability, EPSS, Cilium / SPIFFE collectors, JWT signature verification, Hubble/Envoy flow ingestion, OpenAPI-driven probing, MCP AI agent. See [AGENTS.md](AGENTS.md) to contribute.
+## Release
+
+```bash
+git tag vX.Y.Z && git push origin vX.Y.Z
+```
+
+`release.yml` tests, cross-builds linux/darwin/windows (amd64/arm64), publishes `SHA256SUMS`, attests provenance (verify with `gh attestation verify <file> -R challamani/verif0`) and creates the GitHub release.
+
+SARIF upload to code scanning is opt-in: enable code scanning, then set repository variable `UPLOAD_SARIF=true`. The SARIF is otherwise not uploaded.
+
+## Limitations
+
+`host` is Linux-only; the code scanner is regex-based; thresholds are not configurable. Not implemented: OPA/Rego, Semgrep, reachability, EPSS, SPIFFE, JWT signature verification.

@@ -59,5 +59,27 @@ func Cluster(ctx context.Context, run Runner, kubeContext, namespace string) (sc
 	if err != nil {
 		return schema.Evidence{}, nil, err
 	}
+	if namespace != "" {
+		docs = scopeToNamespace(docs, namespace)
+	}
 	return Audit(docs, true), docs, nil
+}
+
+// scopeToNamespace keeps namespaced objects of ns plus that Namespace itself;
+// cluster-scoped objects (other namespaces, ClusterRoles, bindings) are out of scope.
+func scopeToNamespace(docs []Doc, ns string) []Doc {
+	var out []Doc
+	for _, d := range docs {
+		name := str(get(d.Obj, "metadata", "name"))
+		if str(get(d.Obj, "kind")) == "Namespace" {
+			if name == ns {
+				out = append(out, d)
+			}
+			continue
+		}
+		if str(get(d.Obj, "metadata", "namespace")) == ns {
+			out = append(out, d)
+		}
+	}
+	return out
 }

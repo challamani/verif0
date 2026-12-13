@@ -41,7 +41,9 @@ func TestKeylessArgs(t *testing.T) {
 }
 
 func TestVerificationThatCannotRunIsError(t *testing.T) {
-	run := func(ctx context.Context, name string, args ...string) ([]byte, error) { return nil, errors.New("executable file not found") }
+	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		return nil, errors.New("executable file not found")
+	}
 	if _, err := Verify(context.Background(), Options{Images: []string{"a:1"}, Key: "k", Run: run}); err == nil {
 		t.Fatal("missing cosign must not read as a pass")
 	}

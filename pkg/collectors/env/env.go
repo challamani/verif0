@@ -123,6 +123,9 @@ func Audit(docs []Doc, cluster bool) schema.Evidence {
 			loc = fmt.Sprintf("%s (%s/%s/%s)", d.File, kind, ns, name)
 		}
 		system := cluster && strings.HasPrefix(ns, "kube-")
+		if cluster && (kind == "Role" || kind == "ClusterRole" || kind == "RoleBinding" || kind == "ClusterRoleBinding") && isBootstrapRBAC(d.Obj, name) {
+			continue
+		}
 		switch {
 		case workloadKinds[kind]:
 			for _, img := range containerImages(kind, d.Obj) {
@@ -357,4 +360,17 @@ func auditWorkload(kind string, o obj, loc string) []schema.Finding {
 		}
 	}
 	return out
+}
+
+// isBootstrapRBAC reports Kubernetes' own default RBAC (system:*, kubeadm:*, and
+// anything labelled rbac-defaults such as cluster-admin). These
+// are expected in every cluster and are not user-introduced risk.
+func isBootstrapRBAC(o obj, name string) bool {
+	if strings.HasPrefix(name, "system:") || strings.HasPrefix(name, "kubeadm:") {
+		return true
+	}
+	if str(get(o, "metadata", "labels", "kubernetes.io/bootstrapping")) == "rbac-defaults" {
+		return true
+	}
+	return false
 }

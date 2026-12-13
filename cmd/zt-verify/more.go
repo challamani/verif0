@@ -99,7 +99,7 @@ func addClusterFlags(fs interface {
 }) clusterFlags {
 	return clusterFlags{
 		kubeCtx:   fs.String("context", "", "kubectl context"),
-		ns:        fs.String("namespace", "", "limit to one namespace (default all)"),
+		ns:        fs.String("namespace", "", "limit to one namespace; cluster-scoped objects are then out of scope (default all)"),
 		cosignKey: fs.String("cosign-key", "", "cosign public key; enables image signature verification"),
 		cosignID:  fs.String("cosign-identity", "", "keyless: certificate identity regexp"),
 		cosignIss: fs.String("cosign-issuer", "", "keyless: OIDC issuer"),

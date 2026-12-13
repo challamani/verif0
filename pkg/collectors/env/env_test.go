@@ -301,3 +301,36 @@ func TestFixtures(t *testing.T) {
 		t.Fatalf("secure-app must be clean: %+v", good.Findings)
 	}
 }
+
+func TestClusterIgnoresBuiltInRBACAndScopesNamespace(t *testing.T) {
+	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if strings.Contains(strings.Join(args, " "), "peerauthentications") {
+			return nil, errors.New("no such resource")
+		}
+		return []byte(`{"kind":"List","items":[
+ {"kind":"ClusterRole","metadata":{"name":"cluster-admin","labels":{"kubernetes.io/bootstrapping":"rbac-defaults"}},"rules":[{"resources":["*"],"verbs":["*"]}]},
+ {"kind":"ClusterRoleBinding","metadata":{"name":"system:public-info-viewer"},"roleRef":{"name":"system:public-info-viewer"},"subjects":[{"kind":"Group","name":"system:unauthenticated"}]},
+ {"kind":"ClusterRoleBinding","metadata":{"name":"kubeadm:cluster-admins"},"roleRef":{"name":"cluster-admin"},"subjects":[{"kind":"Group","name":"kubeadm:cluster-admins"}]},
+ {"kind":"ClusterRoleBinding","metadata":{"name":"mine"},"roleRef":{"name":"cluster-admin"},"subjects":[{"kind":"User","name":"bob"}]},
+ {"kind":"Namespace","metadata":{"name":"other"}},
+ {"kind":"Namespace","metadata":{"name":"mine","labels":{"pod-security.kubernetes.io/enforce":"restricted"}}}
+]}`), nil
+	}
+	ev, _, err := Cluster(context.Background(), run, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int{}
+	for _, f := range ev.Findings {
+		ids[f.ID]++
+	}
+	if ids["ZT-ENV-021"] != 0 || ids["ZT-ENV-005"] != 0 || ids["ZT-ENV-022"] != 1 {
+		t.Fatalf("only the user-created cluster-admin binding may be flagged: %v", ids)
+	}
+	ev, _, _ = Cluster(context.Background(), run, "", "mine")
+	for _, f := range ev.Findings {
+		if f.ID != "ZT-ENV-030" {
+			t.Fatalf("namespace scope must exclude cluster-scoped objects: %+v", f)
+		}
+	}
+}

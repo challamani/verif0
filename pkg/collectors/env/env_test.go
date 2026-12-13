@@ -1,0 +1,303 @@
+package env
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func scanYAML(t *testing.T, yaml string) map[string]int {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "m.yaml"), []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ev, err := Scan(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]int{}
+	for _, f := range ev.Findings {
+		ids[f.ID]++
+	}
+	return ids
+}
+
+// pod wraps a container spec fragment in an otherwise-hardened Pod and a default-deny policy.
+func pod(extraPodSpec, container string) string {
+	return `
+kind: Pod
+metadata: {name: p}
+spec:
+  automountServiceAccountToken: false
+  securityContext: {seccompProfile: {type: RuntimeDefault}}
+` + extraPodSpec + `
+  containers:
+    - name: c
+      image: "app:1"
+      resources: {limits: {cpu: 1}}
+      securityContext: {runAsNonRoot: true, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}` + container + `}
+---
+kind: NetworkPolicy
+metadata: {name: deny}
+spec: {podSelector: {}, policyTypes: [Ingress]}
+`
+}
+
+func TestHardenedPodIsClean(t *testing.T) {
+	if ids := scanYAML(t, pod("", "")); len(ids) != 0 {
+		t.Fatalf("expected no findings, got %v", ids)
+	}
+}
+
+func TestEachWorkloadCheck(t *testing.T) {
+	tests := []struct {
+		name, pod, container, want string
+	}{
+		{"privileged", "", ", privileged: true", "ZT-ENV-001"},
+		{"root uid", "", ", runAsUser: 0", "ZT-ENV-002"},
+		{"hostNetwork", "  hostNetwork: true", "", "ZT-ENV-003"},
+		{"hostPID", "  hostPID: true", "", "ZT-ENV-010"},
+		{"docker socket", "  volumes: [{name: s, hostPath: {path: /var/run/docker.sock}}]", "", "ZT-ENV-011"},
+		{"hostPath under /etc", "  volumes: [{name: s, hostPath: {path: /etc/kubernetes}}]", "", "ZT-ENV-011"},
+		{"SYS_ADMIN", "", "", "ZT-ENV-012"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			y := pod(tc.pod, tc.container)
+			if tc.want == "ZT-ENV-012" {
+				y = strings.Replace(y, "drop: [ALL]", "drop: [ALL], add: [SYS_ADMIN]", 1)
+			}
+			ids := scanYAML(t, y)
+			if ids[tc.want] == 0 {
+				t.Fatalf("want %s, got %v", tc.want, ids)
+			}
+		})
+	}
+}
+
+func TestWeakDefaults(t *testing.T) {
+	ids := scanYAML(t, `
+kind: Deployment
+metadata: {name: bad}
+spec:
+  template:
+    spec:
+      containers:
+        - name: app
+          image: example/app:latest
+          env:
+            - {name: DB_PASSWORD, value: hunter2}
+            - {name: API_TOKEN, valueFrom: {secretKeyRef: {name: s, key: k}}}
+`)
+	for _, id := range []string{"ZT-ENV-002", "ZT-ENV-004", "ZT-ENV-006", "ZT-ENV-008", "ZT-ENV-009", "ZT-ENV-013", "ZT-ENV-014", "ZT-ENV-015", "ZT-ENV-016"} {
+		if ids[id] == 0 {
+			t.Errorf("missing %s in %v", id, ids)
+		}
+	}
+	if ids["ZT-ENV-017"] != 1 {
+		t.Errorf("only the literal secret must be flagged, got %d", ids["ZT-ENV-017"])
+	}
+}
+
+func TestPodLevelSettingsAreHonoured(t *testing.T) {
+	ids := scanYAML(t, `
+kind: Pod
+metadata: {name: p}
+spec:
+  automountServiceAccountToken: false
+  securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - {name: c, image: "app@sha256:abc", resources: {limits: {cpu: 1}}, securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}}
+---
+kind: NetworkPolicy
+metadata: {name: d}
+spec: {podSelector: {}, policyTypes: [Ingress]}
+`)
+	if len(ids) != 0 {
+		t.Fatalf("%v", ids)
+	}
+}
+
+func TestCronJobAndInitContainers(t *testing.T) {
+	ids := scanYAML(t, `
+kind: CronJob
+metadata: {name: j}
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          initContainers:
+            - {name: i, image: "app:1", securityContext: {privileged: true}}
+          containers:
+            - {name: c, image: "app:1"}
+`)
+	if ids["ZT-ENV-001"] != 1 {
+		t.Fatalf("privileged init container must be flagged: %v", ids)
+	}
+}
+
+func TestImagePinning(t *testing.T) {
+	for img, wantFlag := range map[string]bool{"nginx": true, "nginx:latest": true, "nginx:1.25": false, "reg:5000/app": true, "reg:5000/app:2": false, "app@sha256:abc": false} {
+		ids := scanYAML(t, "kind: Pod\nmetadata: {name: p}\nspec:\n  containers:\n    - {name: c, image: \""+img+"\"}\n")
+		if (ids["ZT-ENV-008"] > 0) != wantFlag {
+			t.Errorf("image %q flagged=%v want %v", img, ids["ZT-ENV-008"] > 0, wantFlag)
+		}
+	}
+}
+
+func TestRBAC(t *testing.T) {
+	if ids := scanYAML(t, "kind: ClusterRole\nmetadata: {name: admin}\nrules:\n  - {resources: [\"*\"], verbs: [get]}\n"); ids["ZT-ENV-005"] != 1 {
+		t.Fatalf("wildcard: %v", ids)
+	}
+	if ids := scanYAML(t, "kind: Role\nmetadata: {name: r}\nrules:\n  - {resources: [pods], verbs: [get, list]}\n"); ids["ZT-ENV-005"] != 0 {
+		t.Fatalf("false positive: %v", ids)
+	}
+	anon := scanYAML(t, "kind: ClusterRoleBinding\nmetadata: {name: b}\nroleRef: {name: view}\nsubjects:\n  - {kind: User, name: \"system:anonymous\"}\n")
+	if anon["ZT-ENV-021"] != 1 {
+		t.Fatalf("anonymous binding: %v", anon)
+	}
+	admin := scanYAML(t, "kind: ClusterRoleBinding\nmetadata: {name: devs}\nroleRef: {name: cluster-admin}\nsubjects:\n  - {kind: Group, name: devs}\n")
+	if admin["ZT-ENV-022"] != 1 {
+		t.Fatalf("cluster-admin binding: %v", admin)
+	}
+	sys := scanYAML(t, "kind: ClusterRoleBinding\nmetadata: {name: \"system:masters\"}\nroleRef: {name: cluster-admin}\nsubjects:\n  - {kind: Group, name: \"system:masters\"}\n")
+	if len(sys) != 0 {
+		t.Fatalf("system bindings are expected: %v", sys)
+	}
+}
+
+func TestNetworkPolicyMustBeDefaultDeny(t *testing.T) {
+	allowAll := pod("", "")
+	allowAll = strings.Replace(allowAll, "policyTypes: [Ingress]}", "policyTypes: [Ingress], ingress: [{}]}", 1)
+	if ids := scanYAML(t, allowAll); ids["ZT-ENV-006"] != 1 {
+		t.Fatalf("allow-all must not satisfy default-deny: %v", ids)
+	}
+}
+
+func TestIngressTLSAndNamespacePSA(t *testing.T) {
+	if ids := scanYAML(t, "kind: Ingress\nmetadata: {name: i}\nspec: {rules: []}\n"); ids["ZT-ENV-019"] != 1 {
+		t.Fatalf("%v", ids)
+	}
+	if ids := scanYAML(t, "kind: Ingress\nmetadata: {name: i}\nspec: {tls: [{secretName: s}]}\n"); ids["ZT-ENV-019"] != 0 {
+		t.Fatalf("%v", ids)
+	}
+	if ids := scanYAML(t, "kind: Namespace\nmetadata: {name: apps}\n"); ids["ZT-ENV-020"] != 1 {
+		t.Fatalf("%v", ids)
+	}
+	if ids := scanYAML(t, "kind: Namespace\nmetadata: {name: apps, labels: {pod-security.kubernetes.io/enforce: restricted}}\n"); ids["ZT-ENV-020"] != 0 {
+		t.Fatalf("%v", ids)
+	}
+}
+
+func TestMeshPermissiveMTLS(t *testing.T) {
+	for mode, want := range map[string]int{"PERMISSIVE": 1, "DISABLE": 1, "STRICT": 0} {
+		ids := scanYAML(t, "kind: PeerAuthentication\nmetadata: {name: default}\nspec:\n  mtls: {mode: "+mode+"}\n")
+		if ids["ZT-ENV-007"] != want {
+			t.Errorf("%s: %v", mode, ids)
+		}
+	}
+}
+
+func TestInvalidYAMLIsSkipped(t *testing.T) {
+	if ids := scanYAML(t, "{{ .Values.x }}: [\n"); len(ids) != 0 {
+		t.Fatalf("%v", ids)
+	}
+}
+
+func TestImagesExtraction(t *testing.T) {
+	docs := Parse([]byte(`
+kind: Deployment
+metadata: {name: d}
+spec: {template: {spec: {initContainers: [{name: i, image: "a:1"}], containers: [{name: c, image: "b:2"}, {name: d, image: "a:1"}]}}}
+`), "f")
+	got := Images(docs)
+	if len(got) != 2 || got[0] != "a:1" || got[1] != "b:2" {
+		t.Fatalf("%v", got)
+	}
+}
+
+// kubectlJSON is a recorded `kubectl get ... -o json` List with a bad workload and no sensor.
+const kubectlJSON = `{"apiVersion":"v1","kind":"List","items":[
+ {"kind":"Pod","metadata":{"name":"web","namespace":"prod"},"spec":{"containers":[{"name":"c","image":"web:latest","securityContext":{"privileged":true}}]}},
+ {"kind":"Pod","metadata":{"name":"coredns","namespace":"kube-system"},"spec":{"containers":[{"name":"c","image":"coredns:1","securityContext":{"privileged":true}}]}}
+]}`
+
+func TestClusterAuditUsesLiveState(t *testing.T) {
+	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if name != "kubectl" || args[0] != "get" {
+			t.Fatalf("unexpected command %s %v", name, args)
+		}
+		if strings.Contains(strings.Join(args, " "), "peerauthentications") {
+			return nil, errors.New("the server doesn't have a resource type")
+		}
+		return []byte(kubectlJSON), nil
+	}
+	ev, docs, err := Cluster(context.Background(), run, "prod-ctx", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(docs) != 2 {
+		t.Fatalf("docs=%d", len(docs))
+	}
+	ids := map[string]int{}
+	for _, f := range ev.Findings {
+		ids[f.ID]++
+	}
+	if ids["ZT-ENV-001"] != 1 {
+		t.Errorf("kube-system workloads must be skipped; privileged count=%d", ids["ZT-ENV-001"])
+	}
+	if ids["ZT-ENV-030"] != 1 {
+		t.Errorf("missing runtime sensor must be flagged: %v", ids)
+	}
+	vis := false
+	for _, p := range ev.Measured {
+		vis = vis || p == "Visibility"
+	}
+	if !vis {
+		t.Error("cluster mode must measure Visibility")
+	}
+}
+
+func TestClusterSensorPresent(t *testing.T) {
+	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		return []byte(`{"kind":"List","items":[{"kind":"DaemonSet","metadata":{"name":"falco","namespace":"falco"},"spec":{"template":{"spec":{"containers":[{"name":"f","image":"falcosecurity/falco:0.38"}]}}}}]}`), nil
+	}
+	ev, _, err := Cluster(context.Background(), run, "", "falco")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range ev.Findings {
+		if f.ID == "ZT-ENV-030" {
+			t.Fatal("sensor present; must not flag")
+		}
+	}
+}
+
+func TestClusterKubectlFailureIsError(t *testing.T) {
+	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		return nil, errors.New("no kubeconfig")
+	}
+	if _, _, err := Cluster(context.Background(), run, "", ""); err == nil {
+		t.Fatal("kubectl failure must not look like a clean cluster")
+	}
+	empty := func(ctx context.Context, name string, args ...string) ([]byte, error) { return []byte(""), nil }
+	if _, _, err := Cluster(context.Background(), empty, "", ""); err == nil {
+		t.Fatal("empty response must be an error")
+	}
+}
+
+func TestFixtures(t *testing.T) {
+	bad, _ := Scan("../../../examples/vulnerable-app")
+	if len(bad.Findings) < 8 {
+		t.Fatalf("vulnerable-app: %d findings", len(bad.Findings))
+	}
+	good, _ := Scan("../../../examples/secure-app")
+	if len(good.Findings) != 0 {
+		t.Fatalf("secure-app must be clean: %+v", good.Findings)
+	}
+}

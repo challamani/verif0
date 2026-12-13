@@ -51,6 +51,8 @@ metadata:
   name: demo
   namespace: demo
 spec:
+  defaultBackend:
+    service: {name: demo, port: {number: 80}}
   tls:
     - hosts: [demo.example.com]
       secretName: demo-tls

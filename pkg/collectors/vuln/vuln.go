@@ -134,7 +134,7 @@ func (c *Client) Scan(ctx context.Context, root string) (schema.Evidence, error)
 			f := schema.Finding{
 				ID: v.ID, Title: fmt.Sprintf("Known vulnerability in %s@%s", d.Name, d.Version),
 				Severity: schema.High, Pillar: schema.Device,
-				Standard: "OWASP A06:2021 / OSV.dev", Location: d.File, Evidence: "https://osv.dev/vulnerability/" + v.ID,
+				Standard: "OWASP A03:2025 / OSV.dev", Location: d.File, Evidence: "https://osv.dev/vulnerability/" + v.ID,
 			}
 			if kev != nil {
 				if cve := c.kevMatch(ctx, v.ID, kev); cve != "" {

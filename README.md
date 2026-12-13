@@ -1,7 +1,7 @@
 # verif0 — `zt-verify`
 
 Deterministic Zero Trust scoring and vulnerability verification CLI (Go, Apache-2.0).
-Every finding cites an authoritative source: NIST SP 800-207, CISA ZTMM, OWASP Top 10 / API Top 10 / ASVS, MITRE CWE, CIS Kubernetes/Docker, SLSA, OSV.dev, CISA KEV.
+Every finding cites an authoritative source: NIST SP 800-207, CISA ZTMM, OWASP Top 10:2025 / API Security Top 10:2023 / ASVS 5.0, MITRE CWE, CIS Kubernetes/Docker, SLSA, OSV.dev, CISA KEV.
 
 ## Build & test
 

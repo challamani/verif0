@@ -73,7 +73,7 @@ func Posture(ctx context.Context, o Options) (schema.Evidence, error) {
 	client := newClient(o.Insecure)
 	resp, err := get(ctx, client, o.Target, nil)
 	if err != nil && u.Scheme == "https" && !o.Insecure && isCertError(err) {
-		add("ZT-RT-003", "Server certificate is not trusted", schema.High, schema.Traffic, "NIST SP 800-207 Tenet 3 / ASVS V9.2", "CWE-295", err.Error(), 69)
+		add("ZT-RT-003", "Server certificate is not trusted", schema.High, schema.Traffic, "NIST SP 800-207 Tenet 3 / ASVS 5.0 V12", "CWE-295", err.Error(), 69)
 		client = newClient(true) // continue probing the rest
 		resp, err = get(ctx, client, o.Target, nil)
 	}
@@ -83,13 +83,13 @@ func Posture(ctx context.Context, o Options) (schema.Evidence, error) {
 	h := resp.Header
 
 	if u.Scheme != "https" {
-		add("ZT-RT-001", "Endpoint served over plaintext HTTP", schema.High, schema.Traffic, "NIST SP 800-207 Tenet 2 / OWASP A02:2021", "CWE-319", u.Scheme, 39)
+		add("ZT-RT-001", "Endpoint served over plaintext HTTP", schema.High, schema.Traffic, "NIST SP 800-207 Tenet 2 / OWASP A04:2025", "CWE-319", u.Scheme, 39)
 	} else {
 		if acceptsLegacyTLS(u) {
-			add("ZT-RT-002", "Server accepts deprecated TLS (<= 1.1)", schema.High, schema.Traffic, "NIST SP 800-52r2 / ASVS V9.1", "CWE-326", "handshake at TLS 1.1 succeeded", 69)
+			add("ZT-RT-002", "Server accepts deprecated TLS (<= 1.1)", schema.High, schema.Traffic, "NIST SP 800-52r2 / ASVS 5.0 V12", "CWE-326", "handshake at TLS 1.1 succeeded", 69)
 		}
 		if !strings.Contains(h.Get("Strict-Transport-Security"), "max-age") {
-			add("ZT-RT-004", "HSTS header missing", schema.Medium, schema.Traffic, "OWASP ASVS V14.4.5", "CWE-319", "", 0)
+			add("ZT-RT-004", "HSTS header missing", schema.Medium, schema.Traffic, "OWASP ASVS 5.0 V3", "CWE-319", "", 0)
 		}
 		if o.RequireMTLS {
 			ev.Measured = append(ev.Measured, schema.Authentication)
@@ -101,19 +101,19 @@ func Posture(ctx context.Context, o Options) (schema.Evidence, error) {
 	}
 
 	if !strings.Contains(h.Get("Content-Security-Policy"), "default-src") && !strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors") {
-		add("ZT-RT-005", "Content-Security-Policy missing", schema.Medium, schema.Traffic, "OWASP ASVS V14.4.3", "CWE-693", "", 0)
+		add("ZT-RT-005", "Content-Security-Policy missing", schema.Medium, schema.Traffic, "OWASP ASVS 5.0 V3", "CWE-693", "", 0)
 	}
 	if !strings.EqualFold(h.Get("X-Content-Type-Options"), "nosniff") {
-		add("ZT-RT-006", "X-Content-Type-Options: nosniff missing", schema.Low, schema.Traffic, "OWASP ASVS V14.4.4", "CWE-693", "", 0)
+		add("ZT-RT-006", "X-Content-Type-Options: nosniff missing", schema.Low, schema.Traffic, "OWASP ASVS 5.0 V3", "CWE-693", "", 0)
 	}
 	if h.Get("X-Frame-Options") == "" && !strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors") {
-		add("ZT-RT-007", "Clickjacking protection missing", schema.Low, schema.Traffic, "OWASP ASVS V14.4.7", "CWE-1021", "", 0)
+		add("ZT-RT-007", "Clickjacking protection missing", schema.Low, schema.Traffic, "OWASP ASVS 5.0 V3", "CWE-1021", "", 0)
 	}
 	if h.Get("X-Powered-By") != "" || strings.ContainsAny(h.Get("Server"), "0123456789/") {
-		add("ZT-RT-008", "Server technology/version disclosed", schema.Low, schema.Traffic, "OWASP A05:2021", "CWE-200", h.Get("Server")+h.Get("X-Powered-By"), 0)
+		add("ZT-RT-008", "Server technology/version disclosed", schema.Low, schema.Traffic, "OWASP A02:2025", "CWE-200", h.Get("Server")+h.Get("X-Powered-By"), 0)
 	}
 	if h.Get("Access-Control-Allow-Origin") == "*" {
-		add("ZT-RT-009", "Wildcard CORS policy", schema.Medium, schema.Traffic, "OWASP A05:2021 / API8:2023", "CWE-942", "Access-Control-Allow-Origin: *", 0)
+		add("ZT-RT-009", "Wildcard CORS policy", schema.Medium, schema.Traffic, "OWASP A02:2025 / API8:2023", "CWE-942", "Access-Control-Allow-Origin: *", 0)
 	}
 
 	if len(o.Protected) > 0 {
@@ -137,7 +137,7 @@ func Posture(ctx context.Context, o Options) (schema.Evidence, error) {
 			}
 			if r.StatusCode >= 200 && r.StatusCode < 300 {
 				add(tc.id, fmt.Sprintf("Protected path %s accepts %s", p, tc.label), schema.Critical, schema.Authentication,
-					"OWASP A01:2021 / API2:2023 / ASVS V2", "CWE-306", fmt.Sprintf("GET %s -> %d", p, r.StatusCode), 39)
+					"OWASP A01:2025 / API2:2023 / ASVS V2", "CWE-306", fmt.Sprintf("GET %s -> %d", p, r.StatusCode), 39)
 			}
 		}
 	}

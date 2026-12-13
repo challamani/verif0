@@ -1,6 +1,6 @@
 // Package identity audits an OIDC/OAuth2 identity provider and, optionally, a
 // sample access token. It maps to NIST SP 800-63B/C, OAuth 2.0 Security BCP
-// (RFC 9700), OAuth 2.1 and OWASP ASVS V3/V9. Token checks are claim analysis
+// (RFC 9700), OAuth 2.1 and OWASP ASVS 5.0 V9/V10. Token checks are claim analysis
 // only; they do not validate signatures.
 package identity
 
@@ -31,7 +31,7 @@ type Options struct {
 const (
 	bcp   = "RFC 9700 (OAuth 2.0 Security BCP)"
 	n63   = "NIST SP 800-63B"
-	asvs  = "OWASP ASVS V3"
+	asvs  = "OWASP ASVS 5.0 V9/V10"
 	maxTL = time.Hour
 )
 

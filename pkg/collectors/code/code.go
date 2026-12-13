@@ -35,23 +35,23 @@ var (
 )
 
 var rules = []rule{
-	{"ZT-SEC-001", "Hardcoded secret or credential", "OWASP A07:2021 / ASVS V2.10", "CWE-798", schema.High, schema.Authentication, 0,
+	{"ZT-SEC-001", "Hardcoded secret or credential", "OWASP A07:2025 / ASVS 5.0 V13", "CWE-798", schema.High, schema.Authentication, 0,
 		regexp.MustCompile(`(?i)(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*["'][^"']{6,}["']|AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC )?PRIVATE KEY-----`), kinds(config...)},
-	{"ZT-TLS-001", "TLS certificate verification disabled", "OWASP A02:2021 / ASVS V9.2", "CWE-295", schema.High, schema.Traffic, 0,
+	{"ZT-TLS-001", "TLS certificate verification disabled", "OWASP A04:2025 / ASVS 5.0 V12", "CWE-295", schema.High, schema.Traffic, 0,
 		regexp.MustCompile(`InsecureSkipVerify\s*:\s*true|verify\s*=\s*False|rejectUnauthorized\s*:\s*false`), kinds(source...)},
-	{"ZT-TLS-002", "Deprecated TLS/SSL minimum version", "OWASP A02:2021 / ASVS V9.1", "CWE-326", schema.Medium, schema.Traffic, 0,
+	{"ZT-TLS-002", "Deprecated TLS/SSL minimum version", "OWASP A04:2025 / ASVS 5.0 V12", "CWE-326", schema.Medium, schema.Traffic, 0,
 		regexp.MustCompile(`tls\.VersionSSL30|tls\.VersionTLS1[01]\b|PROTOCOL_TLSv1(_1)?\b`), kinds(source...)}, // zt-ignore: rule pattern
-	{"ZT-NET-001", "Plaintext HTTP server (no TLS)", "OWASP A02:2021 / NIST SP 800-207 Tenet 2", "CWE-319", schema.Medium, schema.Traffic, 0,
+	{"ZT-NET-001", "Plaintext HTTP server (no TLS)", "OWASP A04:2025 / NIST SP 800-207 Tenet 2", "CWE-319", schema.Medium, schema.Traffic, 0,
 		regexp.MustCompile(`http\.ListenAndServe\(`), kinds(".go")},
-	{"ZT-NET-002", "Plaintext http:// service call", "OWASP A02:2021 / ASVS V9.1", "CWE-319", schema.Low, schema.Traffic, 0,
+	{"ZT-NET-002", "Plaintext http:// service call", "OWASP A04:2025 / ASVS 5.0 V12", "CWE-319", schema.Low, schema.Traffic, 0,
 		regexp.MustCompile(`["']http://[a-zA-Z0-9][^"']*["']`), kinds(source...)},
-	{"ZT-INJ-001", "SQL built by string concatenation/formatting", "OWASP A03:2021 / ASVS V5.3", "CWE-89", schema.High, schema.Device, 0,
+	{"ZT-INJ-001", "SQL built by string concatenation/formatting", "OWASP A05:2025 / ASVS 5.0 V1", "CWE-89", schema.High, schema.Device, 0,
 		regexp.MustCompile("(?i)(\"\\s*(SELECT|INSERT|UPDATE|DELETE)\\b[^\"]*\"\\s*(\\+|%\\s*\\w)|Sprintf\\(\\s*\"\\s*(SELECT|INSERT|UPDATE|DELETE)\\b[^\"]*%[sv]|\\bf\"\\s*(SELECT|INSERT|UPDATE|DELETE)\\b[^\"]*\\{)"), kinds(source...)},
-	{"ZT-INJ-002", "OS command run through a shell", "OWASP A03:2021 / ASVS V5.3", "CWE-78", schema.High, schema.Device, 0,
+	{"ZT-INJ-002", "OS command run through a shell", "OWASP A05:2025 / ASVS 5.0 V1", "CWE-78", schema.High, schema.Device, 0,
 		regexp.MustCompile(`exec\.Command\(\s*"(sh|bash)"\s*,\s*"-c"|os\.system\(|subprocess\.\w+\([^)]*shell\s*=\s*True`), kinds(source...)},
-	{"ZT-CRY-001", "Weak hash algorithm (MD5/SHA-1)", "OWASP A02:2021 / ASVS V6.2", "CWE-327", schema.Medium, schema.Device, 0,
+	{"ZT-CRY-001", "Weak hash algorithm (MD5/SHA-1)", "OWASP A04:2025 / ASVS 5.0 V11", "CWE-327", schema.Medium, schema.Device, 0,
 		regexp.MustCompile(`"crypto/(md5|sha1)"|hashlib\.(md5|sha1)\(|MessageDigest\.getInstance\("(MD5|SHA-?1)"\)`), kinds(source...)},
-	{"ZT-CRY-002", "Non-cryptographic RNG", "OWASP A02:2021", "CWE-338", schema.Low, schema.Device, 0,
+	{"ZT-CRY-002", "Non-cryptographic RNG", "OWASP A04:2025", "CWE-338", schema.Low, schema.Device, 0,
 		regexp.MustCompile(`"math/rand"|\brandom\.(random|randint)\(`), kinds(source...)}, // zt-ignore: rule pattern
 	{"ZT-DOC-001", "Container image uses mutable 'latest' tag", "SLSA / CIS Docker 4.x", "CWE-829", schema.Low, schema.Device, 0,
 		regexp.MustCompile(`(?m)^FROM\s+\S+:latest\b`), kinds("Dockerfile")},

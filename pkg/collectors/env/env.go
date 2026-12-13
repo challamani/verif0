@@ -154,7 +154,7 @@ func Audit(docs []Doc, cluster bool) schema.Evidence {
 		case kind == "Ingress":
 			if len(list(get(d.Obj, "spec", "tls"))) == 0 {
 				ev.Findings = append(ev.Findings, schema.Finding{ID: "ZT-ENV-019", Title: "Ingress has no TLS configuration", Severity: schema.High, Pillar: schema.Traffic,
-					Standard: "NIST SP 800-207 Tenet 2 / OWASP A02:2021", CWE: "CWE-319", Location: loc, Cap: 39})
+					Standard: "NIST SP 800-207 Tenet 2 / OWASP A04:2025", CWE: "CWE-319", Location: loc, Cap: 39})
 			}
 		case kind == "Namespace":
 			lvl := str(get(d.Obj, "metadata", "labels", "pod-security.kubernetes.io/enforce"))
@@ -351,7 +351,7 @@ func auditWorkload(kind string, o obj, loc string) []schema.Finding {
 		}
 		for _, e := range list(get(c, "env")) {
 			if secretEnv.MatchString(str(get(e, "name"))) && str(get(e, "value")) != "" {
-				add("ZT-ENV-017", "Secret-like value set literally in env: "+str(get(e, "name")), schema.Medium, schema.Authentication, "OWASP A07:2021 / CIS Kubernetes 5.4.1", "CWE-798", 0)
+				add("ZT-ENV-017", "Secret-like value set literally in env: "+str(get(e, "name")), schema.Medium, schema.Authentication, "OWASP A07:2025 / CIS Kubernetes 5.4.1", "CWE-798", 0)
 			}
 		}
 		img := str(get(c, "image"))

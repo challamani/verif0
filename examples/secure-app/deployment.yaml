@@ -11,7 +11,12 @@ metadata:
   name: demo
   namespace: demo
 spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: demo}
   template:
+    metadata:
+      labels: {app: demo}
     spec:
       automountServiceAccountToken: false
       securityContext:

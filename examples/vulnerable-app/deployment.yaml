@@ -3,7 +3,12 @@ kind: Deployment
 metadata:
   name: demo
 spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: demo}
   template:
+    metadata:
+      labels: {app: demo}
     spec:
       hostNetwork: true
       containers:

@@ -16,6 +16,7 @@ go install github.com/challamani/verif0/cmd/zt-verify@latest   # or: make build 
 | Command | Checks |
 | :-- | :-- |
 | `scan <path>...` | Code, Dockerfile, Kubernetes/Istio manifests; `--osv`/`--kev` for dependencies |
+| `analyze [--fail-on SEV] <path>` | Local Semgrep OSS Java/AI rule pack with JSON coverage report |
 | `score --target URL` | Live endpoint: TLS, headers, CORS, anonymous/forged-JWT access, optional mTLS |
 | `probe --target URL --path /o/{id}` | Two-tenant BOLA/IDOR proof (`ZT_TOKEN_A`/`ZT_TOKEN_B`) |
 | `host [--root /]` | Linux node hardening (CIS); reads files under `--root` |
@@ -60,7 +61,19 @@ the finding only describes the pod setting.
 Lines matching the hardcoded-secret rule are redacted in evidence, but other
 evidence may still contain sensitive data and reports must be protected.
 
-Scan, posture and audit commands support gates: `--fail-on SEV`, `--min-score N`, `--format table|json|sarif`.
+`analyze` requires Semgrep OSS 1.189.0 on `PATH` and runs embedded rule pack
+1.0.0 locally with metrics and version checks disabled. It covers Java SQL/XML
+and Python AI-tool patterns, not comprehensive
+Java or AI-agent security. Its JSON report lists analyzed files and limitations;
+missing tools, incompatible versions, skipped rules or zero scanned files are
+errors. Semgrep ignore and size rules may exclude files.
+
+```bash
+python3 -m pip install semgrep==1.189.0  # use a virtual environment
+zt-verify analyze ./app
+```
+
+Scan, posture and audit commands support gates: `--fail-on SEV`, `--min-score N`, `--format table|json|sarif`; `analyze` supports `--fail-on` and JSON.
 Exit codes: `0` pass, `1` gate failed, `2` error (a failed feed or inconclusive probe is never a pass).
 Suppress a line with a `zt-ignore` comment.
 
@@ -102,4 +115,4 @@ code scanning must be available and enabled for the repository.
 
 ## Limitations
 
-`host` is Linux-only; the code scanner is line-based regex, including the limited Java and AI-tool checks, and misses aliases, data flow and multiline expressions; thresholds are not configurable. Not implemented: OPA/Rego, Semgrep, network reachability, transitive workload identity blast-radius analysis, comprehensive Java or AI-agent analysis, EPSS, SPIFFE, JWT signature verification. A score covers only the checks actually run, not all Zero Trust controls. See [ROADMAP.md](ROADMAP.md) for the planned scope and stories.
+`host` is Linux-only; `scan` uses line-based regex, while `analyze` uses a small, separate Semgrep rule pack. Neither offers comprehensive Java or AI-agent coverage; thresholds are not configurable. Not implemented: OPA/Rego, network reachability, transitive workload identity blast-radius analysis, EPSS, SPIFFE, JWT signature verification. A score covers only the checks actually run, not all Zero Trust controls. See [ROADMAP.md](ROADMAP.md) for the planned scope and stories.

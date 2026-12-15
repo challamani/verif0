@@ -2,9 +2,9 @@
 
 This is a product plan, not a claim of coverage or compliance. The CLI currently
 provides deterministic, partial checks and table, JSON and SARIF output. It does
-not yet compute service reachability or prove workload identities. Java TLS and
-AI-tool checks are limited to individual line-based patterns, not comprehensive
-analysis. `network-path` models Kubernetes policy for a single pod pair with
+not yet compute service reachability or prove workload identities. Java and
+AI-tool checks include a small Semgrep rule pack and line-based patterns, not
+comprehensive analysis. `network-path` models Kubernetes policy for a single pod pair with
 explicit unknowns; it does not verify connectivity. `identity-impact` reports
 direct service-account RBAC bindings and associated pods, not transitive access
 or verified identity. Priorities and milestones

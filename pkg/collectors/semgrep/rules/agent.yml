@@ -1,0 +1,34 @@
+rules:
+  - id: ZT-AI-002
+    languages: [python]
+    severity: WARNING
+    message: Python REPL tool can execute code and requires restrictive authorization.
+    metadata:
+      standard: "OWASP Top 10 for LLM Applications:2025 / CWE-94"
+      cwe: "CWE-94"
+      pillar: Entitlements
+    pattern-either:
+      - pattern: langchain_experimental.tools.PythonREPLTool(...)
+      - pattern: langchain_experimental.tools.PythonAstREPLTool(...)
+      - pattern: langchain_experimental.tools.python.tool.PythonREPLTool(...)
+      - pattern: langchain_experimental.tools.python.tool.PythonAstREPLTool(...)
+  - id: ZT-AI-003
+    languages: [python]
+    severity: WARNING
+    message: Dataframe agent explicitly enables dangerous code execution.
+    metadata:
+      standard: "OWASP Top 10 for LLM Applications:2025 / CWE-94"
+      cwe: "CWE-94"
+      pillar: Entitlements
+    pattern: langchain_experimental.agents.create_pandas_dataframe_agent(..., allow_dangerous_code=True, ...)
+  - id: ZT-AI-004
+    languages: [python]
+    severity: WARNING
+    message: Shell tool can execute operating-system commands and requires restrictive authorization.
+    metadata:
+      standard: "OWASP Top 10 for LLM Applications:2025 / CWE-78"
+      cwe: "CWE-78"
+      pillar: Entitlements
+    pattern-either:
+      - pattern: langchain_community.tools.ShellTool(...)
+      - pattern: langchain_community.tools.shell.tool.ShellTool(...)

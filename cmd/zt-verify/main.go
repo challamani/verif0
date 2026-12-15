@@ -23,6 +23,7 @@ const usage = `zt-verify - Zero Trust posture & vulnerability verification
 
 Usage:
   zt-verify scan  [--osv] [--kev] [--fail-on SEV] [--min-score N] [--format F] <path>...
+  zt-verify analyze [--fail-on SEV] <path>             Semgrep Java/AI rules (JSON)
   zt-verify score --target URL [--protected /a,/b] [--require-mtls] [--min-score N] [--insecure] [--format F]
   zt-verify host  [--root /] [gates]                 node hardening (sysctl, sshd, kubelet, docker, boot integrity)
   zt-verify device --report posture.json [gates]     MDM/EDR device trust
@@ -57,6 +58,8 @@ func run(ctx context.Context, args []string, out, errw io.Writer) int {
 	switch args[0] {
 	case "scan":
 		return cmdScan(ctx, args[1:], out, errw)
+	case "analyze":
+		return cmdAnalyze(ctx, args[1:], out, errw)
 	case "score":
 		return cmdScore(ctx, args[1:], out, errw)
 	case "host":

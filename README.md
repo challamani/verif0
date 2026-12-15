@@ -1,118 +1,138 @@
 # zt-verify
 
-Deterministic vulnerability scanner and Zero Trust scorer (Go, standard library + `yaml.v3`).
-Findings cite NIST SP 800-207, CISA ZTMM, OWASP Top 10:2025 / API Top 10:2023 / ASVS 5.0, CWE, CIS, SLSA, OSV, CISA KEV.
+A CLI for targeted Zero Trust and vulnerability checks across source code,
+application endpoints, devices, Linux hosts and Kubernetes. Findings reference
+standards including OWASP, NIST and CIS. Coverage is partial: a clean result or
+score is not proof of security or compliance.
+
+**Why use it?** In the development loop, scan code and manifests before a
+change is merged. In pre-production, inspect a deployed endpoint and cluster
+before release, and retain JSON or SARIF reports for review. Run probes only
+against systems and test accounts you are authorized to test.
 
 ## Install
 
-Download a binary from [Releases](../../releases) (checksums in `SHA256SUMS`, build provenance attested), or:
+Download a binary from [Releases](../../releases), or install a published Go
+version:
 
 ```bash
-go install github.com/challamani/verif0/cmd/zt-verify@latest   # or: make build -> bin/zt-verify
+go install github.com/challamani/verif0/cmd/zt-verify@latest
+zt-verify version
 ```
 
-## Commands
-
-| Command | Checks |
-| :-- | :-- |
-| `scan <path>...` | Code, Dockerfile, Kubernetes/Istio manifests; `--osv`/`--kev` for dependencies |
-| `analyze [--fail-on SEV] <path>` | Local Semgrep OSS Java/AI rule pack with JSON coverage report |
-| `score --target URL` | Live endpoint: TLS, headers, CORS, anonymous/forged-JWT access, optional mTLS |
-| `probe --target URL --path /o/{id}` | Two-tenant BOLA/IDOR proof (`ZT_TOKEN_A`/`ZT_TOKEN_B`) |
-| `host [--root /]` | Linux node hardening (CIS); reads files under `--root` |
-| `device --report f.json` | Device trust from MDM/EDR export |
-| `identity --issuer URL [--token JWT]` | OIDC discovery/JWKS and token claims |
-| `cluster [--context C]` | Live cluster via read-only `kubectl`; `--cosign-key` verifies image signatures |
-| `network-path --source NS/POD --destination NS/POD --port N` | Model Kubernetes NetworkPolicy for one pod-to-pod path (JSON) |
-| `identity-impact --service-account NS/NAME` | Report pods and cross-namespace RBAC bindings for one service account (JSON) |
-| `assess …` | Any combination of the above, one combined score |
-
-The namespace-wide ingress default-deny check is evaluated separately for each
-namespace containing workloads, including system namespaces. It checks for a
-policy object, not effective isolation or connectivity: policies are additive
-and enforcement depends on the network plugin. Manifest scans assume `default`
-when a namespace is omitted and only evaluate the supplied files.
-Live scans discover Istio before collecting PeerAuthentication; failed
-discovery or collection is an error. A namespace-scoped cluster scan excludes
-cluster-wide RBAC and does not assess cluster-wide runtime-sensor coverage.
-
-`network-path` collects all namespaces and reports source egress and destination
-ingress independently. Its `allowed`/`denied` values describe Kubernetes
-NetworkPolicy configuration only, not verified reachability. It evaluates
-additive policies, namespace/pod selectors, numeric ports and port ranges.
-Relevant IP blocks and named ports are `unknown` (exit 2); host-networked and
-self paths are unsupported. CNI enforcement, Istio and other network controls,
-NAT and service routing are not modeled. Exit 0 means the policy evaluation
-completed, including when a direction is denied; this command is not a gate.
-
-`identity-impact` collects service accounts, pods and RBAC objects across all
-namespaces. It reports direct and standard service-account group bindings,
-their roles, rules and scopes, including bindings in system namespaces. It
-does not prove token use or effective access: other authorizers, admission,
-cloud/Istio identities, network paths and transitive privileges are excluded.
-Missing roles or collection failures are errors; exit 0 is not a security gate.
-
-The scanner also flags NetworkPolicy rules with unrestricted peers, default
-ServiceAccount use without pod-level automount disabling, Java Apache HTTP
-`NoopHostnameVerifier`, and direct Python `PythonREPLTool`/
-`PythonAstREPLTool` construction. These are configuration indicators, not
-proof of exploitability. ServiceAccount settings may override token automount;
-the finding only describes the pod setting.
-Lines matching the hardcoded-secret rule are redacted in evidence, but other
-evidence may still contain sensitive data and reports must be protected.
-
-`analyze` requires Semgrep OSS 1.189.0 on `PATH` and runs embedded rule pack
-1.0.0 locally with metrics and version checks disabled. It covers Java SQL/XML
-and Python AI-tool patterns, not comprehensive
-Java or AI-agent security. Its JSON report lists analyzed files and limitations;
-missing tools, incompatible versions, skipped rules or zero scanned files are
-errors. Semgrep ignore and size rules may exclude files.
+For the current source, use `make build` and run `bin/zt-verify`. Live cluster
+commands require `kubectl` and read access to the requested resources.
+`analyze` additionally requires Semgrep OSS 1.189.0 on `PATH`:
 
 ```bash
-python3 -m pip install semgrep==1.189.0  # use a virtual environment
-zt-verify analyze ./app
+python3 -m pip install semgrep==1.189.0  # preferably in a virtual environment
 ```
 
-Scan, posture and audit commands support gates: `--fail-on SEV`, `--min-score N`, `--format table|json|sarif`; `analyze` supports `--fail-on` and JSON.
-Exit codes: `0` pass, `1` gate failed, `2` error (a failed feed or inconclusive probe is never a pass).
-Suppress a line with a `zt-ignore` comment.
+## Usage
 
-```yaml
-- run: zt-verify scan --kev --fail-on high .
-- run: zt-verify score --target https://staging.example.com --protected /admin --min-score 70
-```
-
-## Scoring
-
-Pillar = 100 − penalties (Critical 40, High 20, Medium 10, Low 3). Weights: Authentication 30, Entitlements 25, Traffic 20, Device 15, Visibility 10; only measured pillars count. Findings may cap the total at 39 or 69 (e.g. plaintext transport, BOLA, KEV CVE, root containers). Stages: <40 Traditional, 40–69 Initial, 70–89 Advanced, ≥90 Optimal.
-
-## Develop and test
-
-Requires Go (see `go.mod`); live Kubernetes commands also require `kubectl`.
+Flags must precede positional paths. Examples use placeholders for your
+application, cluster and authorized test accounts.
 
 ```bash
-make build     # bin/zt-verify
-make test      # go vet + unit tests
-make e2e       # demo servers + fixtures in examples/, asserts exit codes
-make dogfood   # scan this repo (needs network for OSV/KEV)
+# Source, Dockerfiles and Kubernetes/Istio YAML; write a SARIF report.
+zt-verify scan --fail-on high --format sarif ./app > scan.sarif
+# Optional dependency advisories: --kev implies --osv and requires network.
+zt-verify scan --osv --kev --fail-on high ./app
+
+# Local Semgrep Java and Python agent-tool rules; JSON report.
+zt-verify analyze --fail-on medium ./app > analysis.json
+
+# Endpoint TLS, headers and optional protected-path checks.
+zt-verify score --target https://staging.example.com --protected /admin --min-score 70 --format json
+# Check whether an endpoint accepts a client without a certificate.
+zt-verify score --target https://staging.example.com --require-mtls
+
+# Two-tenant BOLA probe: provide authorized tokens via ZT_TOKEN_A and ZT_TOKEN_B.
+zt-verify probe --target https://staging.example.com --path '/orders/{id}' --resource-b 42 --format json
+# Alternatively pass --token-a "$ZT_TOKEN_A" --token-b "$ZT_TOKEN_B".
+
+# Linux host rootfs, exported device posture and OIDC issuer.
+zt-verify host --root / --fail-on high
+zt-verify device --report device-posture.json --format json
+# Optionally supply a sample token through ZT_TOKEN (or --token).
+zt-verify identity --issuer https://idp.example.com --format json
+
+# Read-only live cluster audit; omit --namespace to inspect all namespaces.
+zt-verify cluster --context staging --namespace app --fail-on high --format json
+# Optional image verification; requires cosign and a public key.
+zt-verify cluster --context staging --cosign-key cosign.pub
+# Alternatively use keyless verification.
+zt-verify cluster --context staging --cosign-identity '.*@example\.com' --cosign-issuer https://issuer.example.com
+
+# Kubernetes NetworkPolicy configuration for a pod pair, including system namespaces.
+zt-verify network-path --context staging --source app/client --destination kube-system/dns --port 53 --protocol UDP
+# Direct and standard-group RBAC bindings for one service account.
+zt-verify identity-impact --context staging --service-account app/backend
+
+# Combine selected sources; flags precede the source path.
+zt-verify assess --cluster --context staging --target https://staging.example.com \
+  --protected /admin --host-root / --device-report device-posture.json \
+  --issuer https://idp.example.com --fail-on high --min-score 70 --format json ./app
 ```
 
-Fixtures: `examples/vulnerable-app` and `secure-app` (manifests), `demo-server`, `node-*` (rootfs), `device/`.
-CI (`.github/workflows/ci.yml`) runs all of the above plus a live [kind](https://kind.sigs.k8s.io) cluster audit.
-Adding a rule or check: see [AGENTS.md](AGENTS.md) and `skills/`.
+Use `--insecure` with `score`, `probe`, `identity` or `assess` only for local
+test endpoints with untrusted certificates, for example
+`zt-verify score --insecure --target https://localhost:8443`. Prefer the token
+environment variables shown above: command-line tokens can be exposed in process
+listings. `assess` combines source/manifest
+scans, optional dependency checks, endpoint, host, device, OIDC and cluster
+evidence; it does not run `analyze`, `probe`, `network-path` or
+`identity-impact`.
 
-## Release
+### Reports and gates
+
+`scan`, `host`, `device`, `identity`, `cluster` and `assess` accept
+`--fail-on info|low|medium|high|critical|none`, `--min-score N` and
+`--format table|json|sarif`. `score` supports `--min-score` and `--format`;
+`probe` supports `--format` and gates on findings. `analyze` supports
+`--fail-on` and emits JSON. `network-path` and `identity-impact` emit JSON and
+are not security gates: exit 0 means the analysis completed.
+The default `--fail-on` is `high` where supported, except `assess` defaults to
+`none`. See `zt-verify <command> --help` for all flags.
+
+Exit codes are 0 for completion, 1 for a failed gate and 2 for a reported
+error. **Known gaps:** some failed probes or advisory lookups can still appear
+clean; see [Scope and outstanding work](#scope-and-outstanding-work). Scores
+cover measured pillars only, with severity penalties and finding-specific caps;
+they are not compliance ratings. The regex source scanner recognizes `zt-ignore` on a line; it
+does not suppress manifest or Semgrep findings. Reports may contain sensitive
+data: restrict access before storing or sharing them.
+
+## Scope and outstanding work
+
+- **Kubernetes and Istio:** The default-deny check is per workload namespace,
+  including system namespaces; policy presence does not prove enforcement.
+  Namespace-scoped audits exclude cluster-scoped RBAC and cluster-wide sensor
+  coverage. `network-path` models one pod pair's NetworkPolicies, not actual
+  connectivity or Istio authorization; relevant IP blocks and named ports are
+  unknown (exit 2). Host-networked and self paths are unsupported.
+- **Workload identity:** `identity-impact` reports associated pods and direct
+  RBAC bindings across namespaces, not effective access, transitive blast
+  radius, cloud IAM or Istio identity.
+- **Java, AI and dependencies:** `analyze` runs a small embedded Semgrep rule
+  pack, not comprehensive analysis. Its report lists scanned files; ignored or
+  oversized files may be omitted. `scan` uses regex rules; dependency checks
+  cover pinned Go and Python dependencies, not Maven or Gradle.
+- **Reliability:** Malformed manifest YAML can be skipped. Some probe failures,
+  incomplete dependency collection or failed advisory alias lookups may not
+  produce an error. Verify results independently.
+- **Other gaps:** JWT signatures, SPIFFE, effective Istio policy, complete CIS
+  benchmarks and verified network reachability are not implemented. Host
+  checks are Linux-only. See [ROADMAP.md](ROADMAP.md) for planned stories.
+
+## Development
 
 ```bash
-git tag vX.Y.Z && git push origin vX.Y.Z
+make test      # go vet and unit tests
+make e2e       # CLI and demo fixtures
+make dogfood   # scan this repository; requires OSV/KEV network access
 ```
 
-`release.yml` tests, cross-builds linux/darwin/windows (amd64/arm64), publishes `SHA256SUMS`, attests provenance (verify with `gh attestation verify <file> -R challamani/verif0`) and creates the GitHub release.
-
-SARIF upload to code scanning is opt-in: enable code scanning, then set repository variable `UPLOAD_SARIF=true`. The SARIF is otherwise not uploaded.
-An independent Go CodeQL workflow is opt-in via repository variable `ENABLE_CODEQL=true`;
-code scanning must be available and enabled for the repository.
-
-## Limitations
-
-`host` is Linux-only; `scan` uses line-based regex, while `analyze` uses a small, separate Semgrep rule pack. Neither offers comprehensive Java or AI-agent coverage; thresholds are not configurable. Not implemented: OPA/Rego, network reachability, transitive workload identity blast-radius analysis, EPSS, SPIFFE, JWT signature verification. A score covers only the checks actually run, not all Zero Trust controls. See [ROADMAP.md](ROADMAP.md) for the planned scope and stories.
+CI includes fixture checks and a kind cluster audit. SARIF upload is opt-in via
+repository variable `UPLOAD_SARIF=true`; the separate Go CodeQL workflow uses
+`ENABLE_CODEQL=true`. Both require GitHub code scanning to be available.

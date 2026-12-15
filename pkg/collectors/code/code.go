@@ -3,6 +3,7 @@ package code
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,13 +31,14 @@ func kinds(k ...string) map[string]bool {
 }
 
 var (
-	source = []string{".go", ".py", ".js", ".ts", ".java", ".rb", ".php"}
-	config = append([]string{".yaml", ".yml", ".json", ".env", ".properties", "Dockerfile"}, source...)
+	source        = []string{".go", ".py", ".js", ".ts", ".java", ".rb", ".php"}
+	config        = append([]string{".yaml", ".yml", ".json", ".env", ".properties", "Dockerfile"}, source...)
+	secretPattern = regexp.MustCompile(`(?i)(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*["'][^"']{6,}["']|AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC )?PRIVATE KEY-----`) // zt-ignore: rule pattern
 )
 
 var rules = []rule{
 	{"ZT-SEC-001", "Hardcoded secret or credential", "OWASP A07:2025 / ASVS 5.0 V13", "CWE-798", schema.High, schema.Authentication, 0,
-		regexp.MustCompile(`(?i)(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*["'][^"']{6,}["']|AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC )?PRIVATE KEY-----`), kinds(config...)},
+		secretPattern, kinds(config...)},
 	{"ZT-TLS-001", "TLS certificate verification disabled", "OWASP A04:2025 / ASVS 5.0 V12", "CWE-295", schema.High, schema.Traffic, 0,
 		regexp.MustCompile(`InsecureSkipVerify\s*:\s*true|verify\s*=\s*False|rejectUnauthorized\s*:\s*false`), kinds(source...)},
 	{"ZT-TLS-002", "Deprecated TLS/SSL minimum version", "OWASP A04:2025 / ASVS 5.0 V12", "CWE-326", schema.Medium, schema.Traffic, 0,
@@ -53,6 +55,10 @@ var rules = []rule{
 		regexp.MustCompile(`"crypto/(md5|sha1)"|hashlib\.(md5|sha1)\(|MessageDigest\.getInstance\("(MD5|SHA-?1)"\)`), kinds(source...)},
 	{"ZT-CRY-002", "Non-cryptographic RNG", "OWASP A04:2025", "CWE-338", schema.Low, schema.Device, 0,
 		regexp.MustCompile(`"math/rand"|\brandom\.(random|randint)\(`), kinds(source...)}, // zt-ignore: rule pattern
+	{"ZT-JAVA-001", "Apache HTTP hostname verification disabled", "OWASP A04:2025 / ASVS 5.0 V12", "CWE-297", schema.High, schema.Traffic, 0,
+		regexp.MustCompile(`\bNoopHostnameVerifier\s*\.\s*INSTANCE\b|\bnew\s+NoopHostnameVerifier\s*\(`), kinds(".java")}, // zt-ignore: rule pattern
+	{"ZT-AI-001", "Python REPL tool can execute arbitrary code", "OWASP Top 10 for LLM Applications:2025", "CWE-94", schema.Medium, schema.Entitlements, 0,
+		regexp.MustCompile(`\bPython(?:Ast)?REPLTool\s*\(`), kinds(".py")}, // zt-ignore: rule pattern
 	{"ZT-DOC-001", "Container image uses mutable 'latest' tag", "SLSA / CIS Docker 4.x", "CWE-829", schema.Low, schema.Device, 0,
 		regexp.MustCompile(`(?m)^FROM\s+\S+:latest\b`), kinds("Dockerfile")},
 	{"ZT-DOC-002", "Container runs as root", "CIS Docker 4.1", "CWE-250", schema.Medium, schema.Device, 69,
@@ -85,13 +91,17 @@ func Scan(root string) (schema.Evidence, error) {
 		if strings.HasSuffix(p, "_test.go") {
 			return nil
 		}
-		ev.Findings = append(ev.Findings, scanFile(p)...)
+		findings, err := scanFile(p)
+		if err != nil {
+			return err
+		}
+		ev.Findings = append(ev.Findings, findings...)
 		return nil
 	})
 	return ev, err
 }
 
-func scanFile(path string) []schema.Finding {
+func scanFile(path string) ([]schema.Finding, error) {
 	k := kindOf(path)
 	var applicable []rule
 	for _, r := range rules {
@@ -100,11 +110,11 @@ func scanFile(path string) []schema.Finding {
 		}
 	}
 	if len(applicable) == 0 {
-		return nil
+		return nil, nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	defer f.Close()
 	var out []schema.Finding
@@ -115,14 +125,21 @@ func scanFile(path string) []schema.Finding {
 		if strings.Contains(line, "zt-ignore") {
 			continue
 		}
+		evidence := strings.TrimSpace(line)
+		if secretPattern.MatchString(line) {
+			evidence = "[redacted]"
+		}
 		for _, r := range applicable {
 			if r.re.MatchString(line) {
 				out = append(out, schema.Finding{
 					ID: r.id, Title: r.title, Severity: r.sev, Pillar: r.pillar, Standard: r.standard, CWE: r.cwe, Cap: r.cap,
-					Location: path + ":" + strconv.Itoa(n), Evidence: strings.TrimSpace(line),
+					Location: path + ":" + strconv.Itoa(n), Evidence: evidence,
 				})
 			}
 		}
 	}
-	return out
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	return out, nil
 }

@@ -1,0 +1,26 @@
+rules:
+  - id: ZT-JAVA-002
+    languages: [java]
+    severity: ERROR
+    message: Request parameter may reach a SQL statement without parameterization.
+    metadata:
+      standard: "OWASP A05:2025 / CWE-89"
+      cwe: "CWE-89"
+      pillar: Device
+    mode: taint
+    pattern-sources:
+      - pattern: (HttpServletRequest $REQ).getParameter(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: (Statement $STMT).executeQuery($SQL)
+          - pattern: (Statement $STMT).executeUpdate($SQL)
+          - pattern: (Statement $STMT).execute($SQL)
+  - id: ZT-JAVA-003
+    languages: [java]
+    severity: WARNING
+    message: XML parser explicitly permits DOCTYPE declarations.
+    metadata:
+      standard: "OWASP A05:2025 / CWE-611"
+      cwe: "CWE-611"
+      pillar: Device
+    pattern: (DocumentBuilderFactory $FACTORY).setFeature("http://apache.org/xml/features/disallow-doctype-decl", false)

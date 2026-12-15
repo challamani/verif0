@@ -3,6 +3,7 @@ package code
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,11 @@ func TestRules(t *testing.T) {
 		{"md5", "a.py", `hashlib.md5(b).hexdigest()`, []string{"ZT-CRY-001"}},
 		{"sha256 ok", "a.py", `hashlib.sha256(b).hexdigest()`, nil},
 		{"weak rng", "a.go", `import "math/rand"`, []string{"ZT-CRY-002"}},
+		{"java noop verifier", "a.java", `builder.setSSLHostnameVerifier(NoopHostnameVerifier.INSTANCE);`, []string{"ZT-JAVA-001"}},
+		{"java default verifier", "a.java", `builder.setSSLHostnameVerifier(new DefaultHostnameVerifier());`, nil},
+		{"python agent repl", "a.py", `tools = [PythonREPLTool()]`, []string{"ZT-AI-001"}},
+		{"python agent ast repl", "a.py", `tools = [PythonAstREPLTool()]`, []string{"ZT-AI-001"}},
+		{"python agent safe tool", "a.py", `tools = [SearchTool()]`, nil},
 		{"docker latest + root", "Dockerfile", "FROM python:latest\nUSER root\n", []string{"ZT-DOC-001", "ZT-DOC-002"}},
 		{"docker pinned non-root ok", "Dockerfile", "FROM python:3.12-slim\nUSER app\n", nil},
 		{"zt-ignore suppresses", "a.py", `requests.get(u, verify=False)  # zt-ignore`, nil},
@@ -60,6 +66,26 @@ func TestRules(t *testing.T) {
 	}
 }
 
+func TestScanReportsUnreadableOrOversizedFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "large.java")
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", 1<<20+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scan(dir); err == nil {
+		t.Fatal("oversized input must not produce a clean scan")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "missing"), filepath.Join(dir, "missing.py")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scan(dir); err == nil {
+		t.Fatal("unreadable input must not produce a clean scan")
+	}
+}
+
 func TestRootDockerfileCapsScore(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("USER root\n"), 0o600)
@@ -69,10 +95,36 @@ func TestRootDockerfileCapsScore(t *testing.T) {
 	}
 }
 
+func TestSecretEvidenceIsRedacted(t *testing.T) {
+	dir := t.TempDir()
+	const secret = "sample-secret-value"
+	if err := os.WriteFile(filepath.Join(dir, "a.py"), []byte(`password = "`+secret+`"; requests.get(url, verify=False)`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ev, err := Scan(dir)
+	if err != nil || len(ev.Findings) != 2 {
+		t.Fatalf("findings=%+v err=%v", ev.Findings, err)
+	}
+	for _, finding := range ev.Findings {
+		if finding.Evidence != "[redacted]" {
+			t.Fatalf("unredacted finding: %+v", finding)
+		}
+	}
+}
+
 func TestFixtures(t *testing.T) {
 	bad, err := Scan("../../../examples/vulnerable-app")
 	if err != nil || len(bad.Findings) < 7 {
 		t.Fatalf("vulnerable-app: %d findings, err=%v", len(bad.Findings), err)
+	}
+	for _, id := range []string{"ZT-JAVA-001", "ZT-AI-001"} {
+		found := false
+		for _, f := range bad.Findings {
+			found = found || f.ID == id
+		}
+		if !found {
+			t.Errorf("vulnerable-app must trigger %s", id)
+		}
 	}
 	good, err := Scan("../../../examples/secure-app")
 	if err != nil || len(good.Findings) != 0 {

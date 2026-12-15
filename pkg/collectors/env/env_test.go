@@ -179,6 +179,111 @@ func TestNetworkPolicyMustBeDefaultDeny(t *testing.T) {
 	}
 }
 
+func TestDefaultDenyIsNamespaceScoped(t *testing.T) {
+	docs := Parse([]byte(`
+kind: Pod
+metadata: {name: a, namespace: protected}
+spec: {}
+---
+kind: Pod
+metadata: {name: b, namespace: exposed}
+spec: {}
+---
+kind: Pod
+metadata: {name: dns, namespace: kube-system}
+spec: {}
+---
+kind: Pod
+metadata: {name: c}
+spec: {}
+---
+kind: NetworkPolicy
+metadata: {name: deny, namespace: protected}
+spec: {podSelector: {}}
+---
+kind: NetworkPolicy
+metadata: {name: deny}
+spec: {podSelector: {}, policyTypes: [Ingress]}
+`), "fixture")
+	ev := Audit(docs, true)
+	missing := map[string]bool{}
+	for _, f := range ev.Findings {
+		if f.ID == "ZT-ENV-006" {
+			missing[f.Evidence] = true
+		}
+	}
+	if len(missing) != 2 || !missing["namespace: exposed"] || !missing["namespace: kube-system"] {
+		t.Fatalf("unexpected missing policies: %v", missing)
+	}
+}
+
+func TestDefaultDenyPolicySemantics(t *testing.T) {
+	tests := []struct {
+		name, spec string
+		want       bool
+	}{
+		{"default ingress type", "{podSelector: {}}", true},
+		{"explicit ingress", "{podSelector: {}, policyTypes: [Ingress]}", true},
+		{"egress only", "{podSelector: {}, policyTypes: [Egress]}", false},
+		{"allow ingress", "{podSelector: {}, ingress: [{}]}", false},
+		{"selected pods", "{podSelector: {matchLabels: {app: web}}}", false},
+		{"missing selector", "{policyTypes: [Ingress]}", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			docs := Parse([]byte("kind: NetworkPolicy\nspec: "+tc.spec+"\n"), "fixture")
+			if got := isDefaultDeny(docs[0].Obj); got != tc.want {
+				t.Fatalf("isDefaultDeny = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNetworkPolicyUnrestrictedPeers(t *testing.T) {
+	tests := []struct {
+		name, spec, want string
+	}{
+		{"ingress any peer", "{podSelector: {}, ingress: [{ports: [{port: 443}]}]}", "ZT-ENV-031"},
+		{"egress any peer", "{podSelector: {}, egress: [{to: []}]}", "ZT-ENV-032"},
+		{"restricted ingress", "{podSelector: {}, ingress: [{from: [{namespaceSelector: {}}]}]}", ""},
+		{"restricted egress", "{podSelector: {}, egress: [{to: [{ipBlock: {cidr: 10.0.0.0/8}}]}]}", ""},
+		{"deny all", "{podSelector: {}, policyTypes: [Ingress, Egress]}", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			docs := Parse([]byte("kind: NetworkPolicy\nmetadata: {name: p}\nspec: "+tc.spec+"\n"), "fixture")
+			findings := auditNetworkPolicy(docs[0].Obj, "fixture")
+			if tc.want == "" && len(findings) != 0 {
+				t.Fatalf("unexpected findings: %+v", findings)
+			}
+			if tc.want != "" && (len(findings) != 1 || findings[0].ID != tc.want) {
+				t.Fatalf("want %s, got %+v", tc.want, findings)
+			}
+		})
+	}
+}
+
+func TestDefaultServiceAccountWithPodAutomount(t *testing.T) {
+	tests := []struct {
+		name, spec string
+		want       bool
+	}{
+		{"implicit default", "{}", true},
+		{"explicit default", "{serviceAccountName: default}", true},
+		{"named identity", "{serviceAccountName: app}", false},
+		{"legacy named identity", "{serviceAccount: app}", false},
+		{"automount disabled", "{automountServiceAccountToken: false}", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ids := scanYAML(t, "kind: Pod\nmetadata: {name: p}\nspec: "+tc.spec+"\n")
+			if got := ids["ZT-ENV-033"] > 0; got != tc.want {
+				t.Fatalf("default ServiceAccount finding = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestIngressTLSAndNamespacePSA(t *testing.T) {
 	if ids := scanYAML(t, "kind: Ingress\nmetadata: {name: i}\nspec: {rules: []}\n"); ids["ZT-ENV-019"] != 1 {
 		t.Fatalf("%v", ids)
@@ -229,11 +334,11 @@ const kubectlJSON = `{"apiVersion":"v1","kind":"List","items":[
 
 func TestClusterAuditUsesLiveState(t *testing.T) {
 	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		if name != "kubectl" || args[0] != "get" {
+		if name != "kubectl" {
 			t.Fatalf("unexpected command %s %v", name, args)
 		}
-		if strings.Contains(strings.Join(args, " "), "peerauthentications") {
-			return nil, errors.New("the server doesn't have a resource type")
+		if args[0] == "api-resources" {
+			return []byte(""), nil
 		}
 		return []byte(kubectlJSON), nil
 	}
@@ -265,6 +370,9 @@ func TestClusterAuditUsesLiveState(t *testing.T) {
 
 func TestClusterSensorPresent(t *testing.T) {
 	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if args[0] == "api-resources" {
+			return nil, nil
+		}
 		return []byte(`{"kind":"List","items":[{"kind":"DaemonSet","metadata":{"name":"falco","namespace":"falco"},"spec":{"template":{"spec":{"containers":[{"name":"f","image":"falcosecurity/falco:0.38"}]}}}}]}`), nil
 	}
 	ev, _, err := Cluster(context.Background(), run, "", "falco")
@@ -274,6 +382,86 @@ func TestClusterSensorPresent(t *testing.T) {
 	for _, f := range ev.Findings {
 		if f.ID == "ZT-ENV-030" {
 			t.Fatal("sensor present; must not flag")
+		}
+	}
+}
+
+func TestLiveDocsIstioDiscoveryAndCollection(t *testing.T) {
+	tests := []struct {
+		name, discovery, mesh string
+		discoveryErr, meshErr error
+		wantErr, wantMesh     bool
+	}{
+		{name: "not installed"},
+		{name: "installed", discovery: "peerauthentications.security.istio.io\n", mesh: `{"kind":"PeerAuthenticationList","items":[{"kind":"PeerAuthentication","metadata":{"name":"default"}}]}`, wantMesh: true},
+		{name: "typed list without item kind", discovery: "peerauthentications.security.istio.io", mesh: `{"kind":"PeerAuthenticationList","items":[{"metadata":{"name":"default"}}]}`, wantMesh: true},
+		{name: "empty installed list", discovery: "peerauthentications.security.istio.io", mesh: `{"kind":"PeerAuthenticationList","items":[]}`},
+		{name: "discovery forbidden", discoveryErr: errors.New("forbidden"), wantErr: true},
+		{name: "collection forbidden", discovery: "peerauthentications.security.istio.io", meshErr: errors.New("forbidden"), wantErr: true},
+		{name: "malformed collection", discovery: "peerauthentications.security.istio.io", mesh: `{"kind":"List","items":[{}]}`, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			run := func(_ context.Context, _ string, args ...string) ([]byte, error) {
+				if args[0] == "api-resources" {
+					if !strings.Contains(strings.Join(args, " "), "--context ctx") {
+						t.Error("discovery must use the requested context")
+					}
+					return []byte(tc.discovery), tc.discoveryErr
+				}
+				if strings.Contains(args[1], "peerauthentications") {
+					return []byte(tc.mesh), tc.meshErr
+				}
+				return []byte(kubectlJSON), nil
+			}
+			docs, err := LiveDocs(context.Background(), run, "ctx", "")
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if err == nil && (len(docs) == 3) != tc.wantMesh {
+				t.Fatalf("documents = %d, wantMesh %v", len(docs), tc.wantMesh)
+			}
+			if err == nil && tc.wantMesh && str(docs[2].Obj["kind"]) != "PeerAuthentication" {
+				t.Fatal("expected PeerAuthentication kind on discovered object")
+			}
+		})
+	}
+}
+
+func TestLiveDocsRejectsIncompleteLists(t *testing.T) {
+	for _, data := range []string{
+		`{"kind":"List","items":[{"kind":"Pod"},`,
+		`{"kind":"List"}`,
+		`{"kind":"Pod","items":[]}`,
+		`{"kind":"List","items":[null]}`,
+		`{"kind":"List","items":[{"metadata":{"name":"missing-kind"}}]}`,
+	} {
+		run := func(context.Context, string, ...string) ([]byte, error) { return []byte(data), nil }
+		if _, err := LiveDocs(context.Background(), run, "", ""); err == nil {
+			t.Errorf("expected error for %q", data)
+		}
+	}
+}
+
+func TestScopedClusterDoesNotClaimClusterVisibility(t *testing.T) {
+	run := func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if args[0] == "api-resources" {
+			return nil, nil
+		}
+		return []byte(kubectlJSON), nil
+	}
+	ev, _, err := Cluster(context.Background(), run, "", "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range ev.Measured {
+		if p == "Visibility" {
+			t.Fatal("namespace scope must not measure cluster-wide visibility")
+		}
+	}
+	for _, f := range ev.Findings {
+		if f.ID == "ZT-ENV-030" {
+			t.Fatal("cannot infer absence of cluster sensor from one namespace")
 		}
 	}
 }
@@ -296,6 +484,15 @@ func TestFixtures(t *testing.T) {
 	if len(bad.Findings) < 8 {
 		t.Fatalf("vulnerable-app: %d findings", len(bad.Findings))
 	}
+	for _, id := range []string{"ZT-ENV-006", "ZT-ENV-031", "ZT-ENV-032", "ZT-ENV-033"} {
+		found := false
+		for _, f := range bad.Findings {
+			found = found || f.ID == id
+		}
+		if !found {
+			t.Errorf("vulnerable-app must trigger %s", id)
+		}
+	}
 	good, _ := Scan("../../../examples/secure-app")
 	if len(good.Findings) != 0 {
 		t.Fatalf("secure-app must be clean: %+v", good.Findings)
@@ -304,8 +501,8 @@ func TestFixtures(t *testing.T) {
 
 func TestClusterIgnoresBuiltInRBACAndScopesNamespace(t *testing.T) {
 	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		if strings.Contains(strings.Join(args, " "), "peerauthentications") {
-			return nil, errors.New("no such resource")
+		if args[0] == "api-resources" {
+			return nil, nil
 		}
 		return []byte(`{"kind":"List","items":[
  {"kind":"ClusterRole","metadata":{"name":"cluster-admin","labels":{"kubernetes.io/bootstrapping":"rbac-defaults"}},"rules":[{"resources":["*"],"verbs":["*"]}]},

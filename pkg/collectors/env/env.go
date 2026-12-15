@@ -109,11 +109,17 @@ var workloadKinds = map[string]bool{"Pod": true, "Deployment": true, "StatefulSe
 var sensorImages = regexp.MustCompile(`(?i)falco|tetragon|tracee|sysdig|kubearmor`)
 
 // Audit evaluates resources. With cluster=true the docs are the complete live
-// state, which enables absence checks (runtime sensor) and skips kube-* namespaces.
+// state, which enables absence checks (runtime sensor) and skips workload
+// hardening checks in kube-* namespaces.
 func Audit(docs []Doc, cluster bool) schema.Evidence {
+	return audit(docs, cluster, cluster)
+}
+
+func audit(docs []Doc, cluster, clusterVisibility bool) schema.Evidence {
 	ev := schema.Evidence{Measured: []schema.Pillar{schema.Traffic, schema.Entitlements, schema.Device}}
-	workloads, defaultDeny, sensor := 0, false, false
-	var firstWorkload string
+	defaultDeny, firstWorkload := map[string]bool{}, map[string]string{}
+	var workloadNamespaces []string
+	sensor := false
 	for _, d := range docs {
 		kind := str(d.Obj["kind"])
 		name := str(get(d.Obj, "metadata", "name"))
@@ -128,6 +134,11 @@ func Audit(docs []Doc, cluster bool) schema.Evidence {
 		}
 		switch {
 		case workloadKinds[kind]:
+			policyNS := namespaceOf(d.Obj)
+			if _, seen := firstWorkload[policyNS]; !seen {
+				firstWorkload[policyNS] = loc
+				workloadNamespaces = append(workloadNamespaces, policyNS)
+			}
 			for _, img := range containerImages(kind, d.Obj) {
 				if sensorImages.MatchString(img) {
 					sensor = true
@@ -135,10 +146,6 @@ func Audit(docs []Doc, cluster bool) schema.Evidence {
 			}
 			if system {
 				continue
-			}
-			workloads++
-			if firstWorkload == "" {
-				firstWorkload = d.File
 			}
 			ev.Findings = append(ev.Findings, auditWorkload(kind, d.Obj, loc)...)
 		case kind == "Role" || kind == "ClusterRole":
@@ -149,8 +156,9 @@ func Audit(docs []Doc, cluster bool) schema.Evidence {
 			ev.Findings = append(ev.Findings, auditBinding(d.Obj, loc)...)
 		case kind == "NetworkPolicy":
 			if isDefaultDeny(d.Obj) {
-				defaultDeny = true
+				defaultDeny[namespaceOf(d.Obj)] = true
 			}
+			ev.Findings = append(ev.Findings, auditNetworkPolicy(d.Obj, loc)...)
 		case kind == "Ingress":
 			if len(list(get(d.Obj, "spec", "tls"))) == 0 {
 				ev.Findings = append(ev.Findings, schema.Finding{ID: "ZT-ENV-019", Title: "Ingress has no TLS configuration", Severity: schema.High, Pillar: schema.Traffic,
@@ -169,11 +177,14 @@ func Audit(docs []Doc, cluster bool) schema.Evidence {
 			}
 		}
 	}
-	if workloads > 0 && !defaultDeny {
-		ev.Findings = append(ev.Findings, schema.Finding{ID: "ZT-ENV-006", Title: "No default-deny NetworkPolicy found for workloads",
-			Severity: schema.Medium, Pillar: schema.Traffic, Standard: "NIST SP 800-207 §3.1 / CIS Kubernetes 5.3.2", CWE: "CWE-668", Location: firstWorkload, Cap: 69})
+	for _, ns := range workloadNamespaces {
+		if !defaultDeny[ns] {
+			ev.Findings = append(ev.Findings, schema.Finding{ID: "ZT-ENV-006", Title: "No namespace-wide default-deny ingress NetworkPolicy found",
+				Severity: schema.Medium, Pillar: schema.Traffic, Standard: "NIST SP 800-207 §3.1 / CIS Kubernetes 5.3.2", CWE: "CWE-668",
+				Location: firstWorkload[ns], Evidence: "namespace: " + ns, Cap: 69})
+		}
 	}
-	if cluster {
+	if clusterVisibility {
 		ev.Measured = append(ev.Measured, schema.Visibility)
 		if !sensor {
 			ev.Findings = append(ev.Findings, schema.Finding{ID: "ZT-ENV-030", Title: "No runtime threat-detection sensor (Falco/Tetragon/Tracee) running",
@@ -183,18 +194,54 @@ func Audit(docs []Doc, cluster bool) schema.Evidence {
 	return ev
 }
 
+func namespaceOf(o obj) string {
+	if ns := str(get(o, "metadata", "namespace")); ns != "" {
+		return ns
+	}
+	return "default"
+}
+
 func isDefaultDeny(np obj) bool {
-	sel, _ := get(np, "spec", "podSelector").(obj)
-	if len(sel) != 0 {
+	sel, ok := get(np, "spec", "podSelector").(obj)
+	if !ok || len(sel) != 0 {
 		return false
 	}
-	for _, t := range list(get(np, "spec", "policyTypes")) {
+	types := list(get(np, "spec", "policyTypes"))
+	if len(types) == 0 {
+		return len(list(get(np, "spec", "ingress"))) == 0
+	}
+	for _, t := range types {
 		if str(t) == "Ingress" {
 			// an empty ingress rule list means "deny all"
 			return len(list(get(np, "spec", "ingress"))) == 0
 		}
 	}
 	return false
+}
+
+func auditNetworkPolicy(np obj, loc string) []schema.Finding {
+	var out []schema.Finding
+	for _, direction := range []struct {
+		field, peers, id string
+	}{
+		{"ingress", "from", "ZT-ENV-031"},
+		{"egress", "to", "ZT-ENV-032"},
+	} {
+		for _, rule := range list(get(np, "spec", direction.field)) {
+			peers := get(rule, direction.peers)
+			peerList, isList := peers.([]any)
+			if peers == nil || (isList && len(peerList) == 0) {
+				out = append(out, schema.Finding{
+					ID: direction.id, Title: "NetworkPolicy permits " + direction.field + " from or to any peer",
+					Severity: schema.Medium, Pillar: schema.Traffic, Standard: "NIST SP 800-207 §3.1 / CIS Kubernetes 5.3.2",
+					CWE: "CWE-668", Location: loc,
+					Evidence: "Applies to the policy's selected pods and ports; other controls may restrict traffic.",
+				})
+				break
+			}
+		}
+	}
+	return out
 }
 
 func auditRBAC(o obj, loc string) []schema.Finding {
@@ -301,6 +348,14 @@ func auditWorkload(kind string, o obj, loc string) []schema.Finding {
 	}
 	if get(spec, "automountServiceAccountToken") != false {
 		pod("ZT-ENV-015", "ServiceAccount token auto-mounted (ambient credential)", schema.Low, schema.Authentication, "CIS Kubernetes 5.1.6 / NIST SP 800-207 Tenet 6", "CWE-522", 0)
+		sa := str(spec["serviceAccountName"])
+		if sa == "" {
+			sa = str(spec["serviceAccount"])
+		}
+		if sa == "" || sa == "default" {
+			pod("ZT-ENV-033", "Workload uses the default ServiceAccount without disabling token automount at pod level", schema.Low,
+				schema.Authentication, "CIS Kubernetes 5.1.5 / NIST SP 800-207 Tenet 4", "CWE-269", 0)
+		}
 	}
 	podNonRoot := get(spec, "securityContext", "runAsNonRoot") == true
 	podSeccomp := str(get(spec, "securityContext", "seccompProfile", "type"))

@@ -11,6 +11,7 @@ spec:
       labels: {app: demo}
     spec:
       hostNetwork: true
+      serviceAccountName: demo-agent
       containers:
         - name: app
           image: example/app:latest
@@ -34,3 +35,39 @@ metadata:
 spec:
   mtls:
     mode: PERMISSIVE
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: open-network
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: [{}]
+  egress: [{}]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: demo-agent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: demo-agent-admin
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: demo-admin
+subjects:
+  - kind: ServiceAccount
+    name: demo-agent
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: support
+spec:
+  containers:
+    - name: support
+      image: example/support:latest

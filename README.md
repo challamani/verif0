@@ -29,6 +29,9 @@ namespace containing workloads, including system namespaces. It checks for a
 policy object, not effective isolation or connectivity: policies are additive
 and enforcement depends on the network plugin. Manifest scans assume `default`
 when a namespace is omitted and only evaluate the supplied files.
+Live scans discover Istio before collecting PeerAuthentication; failed
+discovery or collection is an error. A namespace-scoped cluster scan excludes
+cluster-wide RBAC and does not assess cluster-wide runtime-sensor coverage.
 The scanner also flags NetworkPolicy rules with unrestricted peers, default
 ServiceAccount use without pod-level automount disabling, Java Apache HTTP
 `NoopHostnameVerifier`, and direct Python `PythonREPLTool`/

@@ -112,6 +112,10 @@ var sensorImages = regexp.MustCompile(`(?i)falco|tetragon|tracee|sysdig|kubearmo
 // state, which enables absence checks (runtime sensor) and skips workload
 // hardening checks in kube-* namespaces.
 func Audit(docs []Doc, cluster bool) schema.Evidence {
+	return audit(docs, cluster, cluster)
+}
+
+func audit(docs []Doc, cluster, clusterVisibility bool) schema.Evidence {
 	ev := schema.Evidence{Measured: []schema.Pillar{schema.Traffic, schema.Entitlements, schema.Device}}
 	defaultDeny, firstWorkload := map[string]bool{}, map[string]string{}
 	var workloadNamespaces []string
@@ -180,7 +184,7 @@ func Audit(docs []Doc, cluster bool) schema.Evidence {
 				Location: firstWorkload[ns], Evidence: "namespace: " + ns, Cap: 69})
 		}
 	}
-	if cluster {
+	if clusterVisibility {
 		ev.Measured = append(ev.Measured, schema.Visibility)
 		if !sensor {
 			ev.Findings = append(ev.Findings, schema.Finding{ID: "ZT-ENV-030", Title: "No runtime threat-detection sensor (Falco/Tetragon/Tracee) running",

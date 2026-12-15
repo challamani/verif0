@@ -1,0 +1,13 @@
+{
+  "device_id": "laptop-compliant",
+  "collected_at": "2099-01-01T00:00:00Z",
+  "managed": true,
+  "disk_encrypted": true,
+  "secure_boot": true,
+  "tpm": true,
+  "firewall": true,
+  "screen_lock": true,
+  "jailbroken": false,
+  "os": {"name": "macOS 15", "patch_age_days": 5, "supported": true},
+  "edr": {"running": true, "last_seen_hours": 1}
+}

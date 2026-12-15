@@ -1,0 +1,10 @@
+{
+  "device_id": "laptop-risky",
+  "collected_at": "2020-01-01T00:00:00Z",
+  "managed": false,
+  "disk_encrypted": false,
+  "secure_boot": false,
+  "firewall": false,
+  "os": {"name": "Windows 8.1", "patch_age_days": 400, "supported": false},
+  "edr": {"running": false}
+}

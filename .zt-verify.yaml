@@ -1,0 +1,26 @@
+version: v1
+target: https://staging.example.com
+protected_paths:
+  - /admin
+  - /api/v1/internal
+require_mtls: true
+issuer: https://idp.example.com
+
+gates:
+  fail_on: high
+  min_score: 75
+
+# Optional custom rubric weight overrides (must sum to 1.0)
+weights:
+  identity: 0.25
+  workload_mesh: 0.25
+  endpoint: 0.20
+  authorization: 0.15
+  supply_chain: 0.15
+
+# Time-bounded risk acceptance
+suppressions:
+  - rule_id: ZT-HDR-002
+    resource: "https://staging.example.com/legacy"
+    reason: "Legacy portal migrating to Envoy Gateway in Q2"
+    expires: "2027-06-30"

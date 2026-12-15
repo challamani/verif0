@@ -29,13 +29,14 @@ Usage:
   zt-verify identity --issuer URL [--token JWT] [gates]   OIDC/JWKS + token claims
   zt-verify cluster [--context C] [--namespace N] [--cosign-key K] [gates]   live Kubernetes audit
   zt-verify network-path --source NS/POD --destination NS/POD --port N [--protocol TCP] [--context C]
+  zt-verify identity-impact --service-account NS/NAME [--context C]
   zt-verify assess [paths...] [--target URL] [--host-root R] [--device-report F] [--issuer URL] [--cluster]
                    [--cosign-key K] [--osv] [--kev] [gates]   one combined Zero Trust score
   zt-verify probe --target URL --path /orders/{id} --token-a A --token-b B --resource-b ID [--insecure] [--format F]
 
 Gates: --fail-on SEV, --min-score N, --format F.
 Formats: table (default), json, sarif.
-Exit codes: 0 pass (network-path: evaluation complete), 1 gate failed (CI), 2 usage or runtime error.
+Exit codes: 0 pass (analysis commands: report complete), 1 gate failed (CI), 2 usage or runtime error.
 Env: ZT_TOKEN_A / ZT_TOKEN_B supply probe tokens.
 `
 
@@ -68,6 +69,8 @@ func run(ctx context.Context, args []string, out, errw io.Writer) int {
 		return cmdCluster(ctx, args[1:], out, errw)
 	case "network-path":
 		return cmdNetworkPath(ctx, args[1:], out, errw)
+	case "identity-impact":
+		return cmdIdentityImpact(ctx, args[1:], out, errw)
 	case "assess":
 		return cmdAssess(ctx, args[1:], out, errw)
 	case "probe":

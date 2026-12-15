@@ -23,6 +23,7 @@ go install github.com/challamani/verif0/cmd/zt-verify@latest   # or: make build 
 | `identity --issuer URL [--token JWT]` | OIDC discovery/JWKS and token claims |
 | `cluster [--context C]` | Live cluster via read-only `kubectl`; `--cosign-key` verifies image signatures |
 | `network-path --source NS/POD --destination NS/POD --port N` | Model Kubernetes NetworkPolicy for one pod-to-pod path (JSON) |
+| `identity-impact --service-account NS/NAME` | Report pods and cross-namespace RBAC bindings for one service account (JSON) |
 | `assess …` | Any combination of the above, one combined score |
 
 The namespace-wide ingress default-deny check is evaluated separately for each
@@ -42,12 +43,22 @@ Relevant IP blocks and named ports are `unknown` (exit 2); host-networked and
 self paths are unsupported. CNI enforcement, Istio and other network controls,
 NAT and service routing are not modeled. Exit 0 means the policy evaluation
 completed, including when a direction is denied; this command is not a gate.
+
+`identity-impact` collects service accounts, pods and RBAC objects across all
+namespaces. It reports direct and standard service-account group bindings,
+their roles, rules and scopes, including bindings in system namespaces. It
+does not prove token use or effective access: other authorizers, admission,
+cloud/Istio identities, network paths and transitive privileges are excluded.
+Missing roles or collection failures are errors; exit 0 is not a security gate.
+
 The scanner also flags NetworkPolicy rules with unrestricted peers, default
 ServiceAccount use without pod-level automount disabling, Java Apache HTTP
 `NoopHostnameVerifier`, and direct Python `PythonREPLTool`/
 `PythonAstREPLTool` construction. These are configuration indicators, not
 proof of exploitability. ServiceAccount settings may override token automount;
 the finding only describes the pod setting.
+Lines matching the hardcoded-secret rule are redacted in evidence, but other
+evidence may still contain sensitive data and reports must be protected.
 
 Scan, posture and audit commands support gates: `--fail-on SEV`, `--min-score N`, `--format table|json|sarif`.
 Exit codes: `0` pass, `1` gate failed, `2` error (a failed feed or inconclusive probe is never a pass).
@@ -64,7 +75,7 @@ Pillar = 100 − penalties (Critical 40, High 20, Medium 10, Low 3). Weights: Au
 
 ## Develop and test
 
-Requires Go (see `go.mod`); `kubectl` only for `cluster`.
+Requires Go (see `go.mod`); live Kubernetes commands also require `kubectl`.
 
 ```bash
 make build     # bin/zt-verify
@@ -91,4 +102,4 @@ code scanning must be available and enabled for the repository.
 
 ## Limitations
 
-`host` is Linux-only; the code scanner is line-based regex, including the limited Java and AI-tool checks, and misses aliases, data flow and multiline expressions; thresholds are not configurable. Not implemented: OPA/Rego, Semgrep, network reachability, workload identity trust-boundary or blast-radius analysis, comprehensive Java or AI-agent analysis, EPSS, SPIFFE, JWT signature verification. A score covers only the checks actually run, not all Zero Trust controls. See [ROADMAP.md](ROADMAP.md) for the planned scope and stories.
+`host` is Linux-only; the code scanner is line-based regex, including the limited Java and AI-tool checks, and misses aliases, data flow and multiline expressions; thresholds are not configurable. Not implemented: OPA/Rego, Semgrep, network reachability, transitive workload identity blast-radius analysis, comprehensive Java or AI-agent analysis, EPSS, SPIFFE, JWT signature verification. A score covers only the checks actually run, not all Zero Trust controls. See [ROADMAP.md](ROADMAP.md) for the planned scope and stories.

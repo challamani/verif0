@@ -3,6 +3,7 @@ package code
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -65,12 +66,49 @@ func TestRules(t *testing.T) {
 	}
 }
 
+func TestScanReportsUnreadableOrOversizedFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "large.java")
+	if err := os.WriteFile(path, []byte(strings.Repeat("x", 1<<20+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scan(dir); err == nil {
+		t.Fatal("oversized input must not produce a clean scan")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "missing"), filepath.Join(dir, "missing.py")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Scan(dir); err == nil {
+		t.Fatal("unreadable input must not produce a clean scan")
+	}
+}
+
 func TestRootDockerfileCapsScore(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("USER root\n"), 0o600)
 	ev, _ := Scan(dir)
 	if len(ev.Findings) != 1 || ev.Findings[0].Cap != 69 {
 		t.Fatalf("%+v", ev.Findings)
+	}
+}
+
+func TestSecretEvidenceIsRedacted(t *testing.T) {
+	dir := t.TempDir()
+	const secret = "sample-secret-value"
+	if err := os.WriteFile(filepath.Join(dir, "a.py"), []byte(`password = "`+secret+`"; requests.get(url, verify=False)`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ev, err := Scan(dir)
+	if err != nil || len(ev.Findings) != 2 {
+		t.Fatalf("findings=%+v err=%v", ev.Findings, err)
+	}
+	for _, finding := range ev.Findings {
+		if finding.Evidence != "[redacted]" {
+			t.Fatalf("unredacted finding: %+v", finding)
+		}
 	}
 }
 

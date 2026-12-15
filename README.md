@@ -22,6 +22,7 @@ go install github.com/challamani/verif0/cmd/zt-verify@latest   # or: make build 
 | `device --report f.json` | Device trust from MDM/EDR export |
 | `identity --issuer URL [--token JWT]` | OIDC discovery/JWKS and token claims |
 | `cluster [--context C]` | Live cluster via read-only `kubectl`; `--cosign-key` verifies image signatures |
+| `network-path --source NS/POD --destination NS/POD --port N` | Model Kubernetes NetworkPolicy for one pod-to-pod path (JSON) |
 | `assess …` | Any combination of the above, one combined score |
 
 The namespace-wide ingress default-deny check is evaluated separately for each
@@ -32,6 +33,15 @@ when a namespace is omitted and only evaluate the supplied files.
 Live scans discover Istio before collecting PeerAuthentication; failed
 discovery or collection is an error. A namespace-scoped cluster scan excludes
 cluster-wide RBAC and does not assess cluster-wide runtime-sensor coverage.
+
+`network-path` collects all namespaces and reports source egress and destination
+ingress independently. Its `allowed`/`denied` values describe Kubernetes
+NetworkPolicy configuration only, not verified reachability. It evaluates
+additive policies, namespace/pod selectors, numeric ports and port ranges.
+Relevant IP blocks and named ports are `unknown` (exit 2); host-networked and
+self paths are unsupported. CNI enforcement, Istio and other network controls,
+NAT and service routing are not modeled. Exit 0 means the policy evaluation
+completed, including when a direction is denied; this command is not a gate.
 The scanner also flags NetworkPolicy rules with unrestricted peers, default
 ServiceAccount use without pod-level automount disabling, Java Apache HTTP
 `NoopHostnameVerifier`, and direct Python `PythonREPLTool`/
@@ -39,7 +49,7 @@ ServiceAccount use without pod-level automount disabling, Java Apache HTTP
 proof of exploitability. ServiceAccount settings may override token automount;
 the finding only describes the pod setting.
 
-Gates on all commands: `--fail-on SEV`, `--min-score N`, `--format table|json|sarif`.
+Scan, posture and audit commands support gates: `--fail-on SEV`, `--min-score N`, `--format table|json|sarif`.
 Exit codes: `0` pass, `1` gate failed, `2` error (a failed feed or inconclusive probe is never a pass).
 Suppress a line with a `zt-ignore` comment.
 

@@ -4,7 +4,8 @@ This is a product plan, not a claim of coverage or compliance. The CLI currently
 provides deterministic, partial checks and table, JSON and SARIF output. It does
 not yet compute service reachability or prove workload identities. Java TLS and
 AI-tool checks are limited to individual line-based patterns, not comprehensive
-analysis. Priorities and milestones
+analysis. `network-path` models Kubernetes policy for a single pod pair with
+explicit unknowns; it does not verify connectivity. Priorities and milestones
 below are proposals, not release commitments.
 
 ## Shared acceptance criteria

@@ -45,6 +45,70 @@ func TestScanExitCodes(t *testing.T) {
 	}
 }
 
+func TestNetworkPathArgumentValidation(t *testing.T) {
+	for _, args := range [][]string{
+		{"network-path"},
+		{"network-path", "--source", "a/b", "--destination", "c/d", "--port", "0"},
+		{"network-path", "--source", "a/b", "--destination", "c/d", "--port", "443", "--protocol", "ICMP"},
+	} {
+		if code, _, _ := exec(t, args...); code != 2 {
+			t.Errorf("%v: exit %d, want 2", args, code)
+		}
+	}
+}
+
+func TestNetworkPathReportAndUnknownExit(t *testing.T) {
+	const items = `{"kind":"List","items":[
+		{"kind":"Namespace","metadata":{"name":"a"}},
+		{"kind":"Namespace","metadata":{"name":"b"}},
+		{"kind":"Pod","metadata":{"name":"src","namespace":"a"},"spec":{}},
+		{"kind":"Pod","metadata":{"name":"dst","namespace":"b"},"spec":{}},
+		{"kind":"NetworkPolicy","metadata":{"name":"cidr","namespace":"b"},"spec":{"podSelector":{},"ingress":[{"from":[{"ipBlock":{"cidr":"10.0.0.0/8"}}]}]}}
+	]}`
+	fake := func(_ context.Context, name string, args ...string) ([]byte, error) {
+		if name != "kubectl" {
+			t.Fatalf("unexpected command %s", name)
+		}
+		if args[0] == "api-resources" {
+			return nil, nil
+		}
+		return []byte(items), nil
+	}
+	var out, errw bytes.Buffer
+	code := networkPath(context.Background(), []string{"--source", "a/src", "--destination", "b/dst", "--port", "443"}, &out, &errw, fake)
+	var report struct {
+		Ingress string `json:"destination_ingress"`
+		Egress  string `json:"source_egress"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if code != 2 || report.Ingress != "unknown" || report.Egress != "allowed" || !strings.Contains(errw.String(), "inconclusive") {
+		t.Fatalf("exit=%d report=%+v stderr=%s", code, report, errw.String())
+	}
+
+	out.Reset()
+	errw.Reset()
+	allowed := func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if args[0] == "api-resources" {
+			return nil, nil
+		}
+		return []byte(`{"kind":"List","items":[
+			{"kind":"Namespace","metadata":{"name":"a"}},
+			{"kind":"Namespace","metadata":{"name":"b"}},
+			{"kind":"Pod","metadata":{"name":"src","namespace":"a"},"spec":{}},
+			{"kind":"Pod","metadata":{"name":"dst","namespace":"b"},"spec":{}}
+		]}`), nil
+	}
+	code = networkPath(context.Background(), []string{"--source", "a/src", "--destination", "b/dst", "--port", "443"}, &out, &errw, allowed)
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if code != 0 || report.Ingress != "allowed" || report.Egress != "allowed" || errw.Len() != 0 {
+		t.Fatalf("exit=%d report=%+v stderr=%s", code, report, errw.String())
+	}
+}
+
 func TestScanJSONContract(t *testing.T) {
 	_, out, _ := exec(t, "scan", "--format", "json", "--fail-on", "none", "../../examples/vulnerable-app")
 	var res struct {

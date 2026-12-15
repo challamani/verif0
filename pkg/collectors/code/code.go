@@ -53,6 +53,10 @@ var rules = []rule{
 		regexp.MustCompile(`"crypto/(md5|sha1)"|hashlib\.(md5|sha1)\(|MessageDigest\.getInstance\("(MD5|SHA-?1)"\)`), kinds(source...)},
 	{"ZT-CRY-002", "Non-cryptographic RNG", "OWASP A04:2025", "CWE-338", schema.Low, schema.Device, 0,
 		regexp.MustCompile(`"math/rand"|\brandom\.(random|randint)\(`), kinds(source...)}, // zt-ignore: rule pattern
+	{"ZT-JAVA-001", "Apache HTTP hostname verification disabled", "OWASP A04:2025 / ASVS 5.0 V12", "CWE-297", schema.High, schema.Traffic, 0,
+		regexp.MustCompile(`\bNoopHostnameVerifier\s*\.\s*INSTANCE\b|\bnew\s+NoopHostnameVerifier\s*\(`), kinds(".java")}, // zt-ignore: rule pattern
+	{"ZT-AI-001", "Python REPL tool can execute arbitrary code", "OWASP Top 10 for LLM Applications:2025", "CWE-94", schema.Medium, schema.Entitlements, 0,
+		regexp.MustCompile(`\bPython(?:Ast)?REPLTool\s*\(`), kinds(".py")}, // zt-ignore: rule pattern
 	{"ZT-DOC-001", "Container image uses mutable 'latest' tag", "SLSA / CIS Docker 4.x", "CWE-829", schema.Low, schema.Device, 0,
 		regexp.MustCompile(`(?m)^FROM\s+\S+:latest\b`), kinds("Dockerfile")},
 	{"ZT-DOC-002", "Container runs as root", "CIS Docker 4.1", "CWE-250", schema.Medium, schema.Device, 69,

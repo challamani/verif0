@@ -29,6 +29,11 @@ func TestRules(t *testing.T) {
 		{"md5", "a.py", `hashlib.md5(b).hexdigest()`, []string{"ZT-CRY-001"}},
 		{"sha256 ok", "a.py", `hashlib.sha256(b).hexdigest()`, nil},
 		{"weak rng", "a.go", `import "math/rand"`, []string{"ZT-CRY-002"}},
+		{"java noop verifier", "a.java", `builder.setSSLHostnameVerifier(NoopHostnameVerifier.INSTANCE);`, []string{"ZT-JAVA-001"}},
+		{"java default verifier", "a.java", `builder.setSSLHostnameVerifier(new DefaultHostnameVerifier());`, nil},
+		{"python agent repl", "a.py", `tools = [PythonREPLTool()]`, []string{"ZT-AI-001"}},
+		{"python agent ast repl", "a.py", `tools = [PythonAstREPLTool()]`, []string{"ZT-AI-001"}},
+		{"python agent safe tool", "a.py", `tools = [SearchTool()]`, nil},
 		{"docker latest + root", "Dockerfile", "FROM python:latest\nUSER root\n", []string{"ZT-DOC-001", "ZT-DOC-002"}},
 		{"docker pinned non-root ok", "Dockerfile", "FROM python:3.12-slim\nUSER app\n", nil},
 		{"zt-ignore suppresses", "a.py", `requests.get(u, verify=False)  # zt-ignore`, nil},
@@ -73,6 +78,15 @@ func TestFixtures(t *testing.T) {
 	bad, err := Scan("../../../examples/vulnerable-app")
 	if err != nil || len(bad.Findings) < 7 {
 		t.Fatalf("vulnerable-app: %d findings, err=%v", len(bad.Findings), err)
+	}
+	for _, id := range []string{"ZT-JAVA-001", "ZT-AI-001"} {
+		found := false
+		for _, f := range bad.Findings {
+			found = found || f.ID == id
+		}
+		if !found {
+			t.Errorf("vulnerable-app must trigger %s", id)
+		}
 	}
 	good, err := Scan("../../../examples/secure-app")
 	if err != nil || len(good.Findings) != 0 {

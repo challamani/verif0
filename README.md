@@ -24,6 +24,18 @@ go install github.com/challamani/verif0/cmd/zt-verify@latest   # or: make build 
 | `cluster [--context C]` | Live cluster via read-only `kubectl`; `--cosign-key` verifies image signatures |
 | `assess …` | Any combination of the above, one combined score |
 
+The namespace-wide ingress default-deny check is evaluated separately for each
+namespace containing workloads, including system namespaces. It checks for a
+policy object, not effective isolation or connectivity: policies are additive
+and enforcement depends on the network plugin. Manifest scans assume `default`
+when a namespace is omitted and only evaluate the supplied files.
+The scanner also flags NetworkPolicy rules with unrestricted peers, default
+ServiceAccount use without pod-level automount disabling, Java Apache HTTP
+`NoopHostnameVerifier`, and direct Python `PythonREPLTool`/
+`PythonAstREPLTool` construction. These are configuration indicators, not
+proof of exploitability. ServiceAccount settings may override token automount;
+the finding only describes the pod setting.
+
 Gates on all commands: `--fail-on SEV`, `--min-score N`, `--format table|json|sarif`.
 Exit codes: `0` pass, `1` gate failed, `2` error (a failed feed or inconclusive probe is never a pass).
 Suppress a line with a `zt-ignore` comment.
@@ -61,7 +73,9 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 `release.yml` tests, cross-builds linux/darwin/windows (amd64/arm64), publishes `SHA256SUMS`, attests provenance (verify with `gh attestation verify <file> -R challamani/verif0`) and creates the GitHub release.
 
 SARIF upload to code scanning is opt-in: enable code scanning, then set repository variable `UPLOAD_SARIF=true`. The SARIF is otherwise not uploaded.
+An independent Go CodeQL workflow is opt-in via repository variable `ENABLE_CODEQL=true`;
+code scanning must be available and enabled for the repository.
 
 ## Limitations
 
-`host` is Linux-only; the code scanner is regex-based; thresholds are not configurable. Not implemented: OPA/Rego, Semgrep, reachability, EPSS, SPIFFE, JWT signature verification.
+`host` is Linux-only; the code scanner is line-based regex, including the limited Java and AI-tool checks, and misses aliases, data flow and multiline expressions; thresholds are not configurable. Not implemented: OPA/Rego, Semgrep, network reachability, workload identity trust-boundary or blast-radius analysis, comprehensive Java or AI-agent analysis, EPSS, SPIFFE, JWT signature verification. A score covers only the checks actually run, not all Zero Trust controls. See [ROADMAP.md](ROADMAP.md) for the planned scope and stories.

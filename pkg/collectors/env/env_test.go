@@ -179,6 +179,111 @@ func TestNetworkPolicyMustBeDefaultDeny(t *testing.T) {
 	}
 }
 
+func TestDefaultDenyIsNamespaceScoped(t *testing.T) {
+	docs := Parse([]byte(`
+kind: Pod
+metadata: {name: a, namespace: protected}
+spec: {}
+---
+kind: Pod
+metadata: {name: b, namespace: exposed}
+spec: {}
+---
+kind: Pod
+metadata: {name: dns, namespace: kube-system}
+spec: {}
+---
+kind: Pod
+metadata: {name: c}
+spec: {}
+---
+kind: NetworkPolicy
+metadata: {name: deny, namespace: protected}
+spec: {podSelector: {}}
+---
+kind: NetworkPolicy
+metadata: {name: deny}
+spec: {podSelector: {}, policyTypes: [Ingress]}
+`), "fixture")
+	ev := Audit(docs, true)
+	missing := map[string]bool{}
+	for _, f := range ev.Findings {
+		if f.ID == "ZT-ENV-006" {
+			missing[f.Evidence] = true
+		}
+	}
+	if len(missing) != 2 || !missing["namespace: exposed"] || !missing["namespace: kube-system"] {
+		t.Fatalf("unexpected missing policies: %v", missing)
+	}
+}
+
+func TestDefaultDenyPolicySemantics(t *testing.T) {
+	tests := []struct {
+		name, spec string
+		want       bool
+	}{
+		{"default ingress type", "{podSelector: {}}", true},
+		{"explicit ingress", "{podSelector: {}, policyTypes: [Ingress]}", true},
+		{"egress only", "{podSelector: {}, policyTypes: [Egress]}", false},
+		{"allow ingress", "{podSelector: {}, ingress: [{}]}", false},
+		{"selected pods", "{podSelector: {matchLabels: {app: web}}}", false},
+		{"missing selector", "{policyTypes: [Ingress]}", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			docs := Parse([]byte("kind: NetworkPolicy\nspec: "+tc.spec+"\n"), "fixture")
+			if got := isDefaultDeny(docs[0].Obj); got != tc.want {
+				t.Fatalf("isDefaultDeny = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNetworkPolicyUnrestrictedPeers(t *testing.T) {
+	tests := []struct {
+		name, spec, want string
+	}{
+		{"ingress any peer", "{podSelector: {}, ingress: [{ports: [{port: 443}]}]}", "ZT-ENV-031"},
+		{"egress any peer", "{podSelector: {}, egress: [{to: []}]}", "ZT-ENV-032"},
+		{"restricted ingress", "{podSelector: {}, ingress: [{from: [{namespaceSelector: {}}]}]}", ""},
+		{"restricted egress", "{podSelector: {}, egress: [{to: [{ipBlock: {cidr: 10.0.0.0/8}}]}]}", ""},
+		{"deny all", "{podSelector: {}, policyTypes: [Ingress, Egress]}", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			docs := Parse([]byte("kind: NetworkPolicy\nmetadata: {name: p}\nspec: "+tc.spec+"\n"), "fixture")
+			findings := auditNetworkPolicy(docs[0].Obj, "fixture")
+			if tc.want == "" && len(findings) != 0 {
+				t.Fatalf("unexpected findings: %+v", findings)
+			}
+			if tc.want != "" && (len(findings) != 1 || findings[0].ID != tc.want) {
+				t.Fatalf("want %s, got %+v", tc.want, findings)
+			}
+		})
+	}
+}
+
+func TestDefaultServiceAccountWithPodAutomount(t *testing.T) {
+	tests := []struct {
+		name, spec string
+		want       bool
+	}{
+		{"implicit default", "{}", true},
+		{"explicit default", "{serviceAccountName: default}", true},
+		{"named identity", "{serviceAccountName: app}", false},
+		{"legacy named identity", "{serviceAccount: app}", false},
+		{"automount disabled", "{automountServiceAccountToken: false}", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ids := scanYAML(t, "kind: Pod\nmetadata: {name: p}\nspec: "+tc.spec+"\n")
+			if got := ids["ZT-ENV-033"] > 0; got != tc.want {
+				t.Fatalf("default ServiceAccount finding = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestIngressTLSAndNamespacePSA(t *testing.T) {
 	if ids := scanYAML(t, "kind: Ingress\nmetadata: {name: i}\nspec: {rules: []}\n"); ids["ZT-ENV-019"] != 1 {
 		t.Fatalf("%v", ids)
@@ -295,6 +400,15 @@ func TestFixtures(t *testing.T) {
 	bad, _ := Scan("../../../examples/vulnerable-app")
 	if len(bad.Findings) < 8 {
 		t.Fatalf("vulnerable-app: %d findings", len(bad.Findings))
+	}
+	for _, id := range []string{"ZT-ENV-006", "ZT-ENV-031", "ZT-ENV-032", "ZT-ENV-033"} {
+		found := false
+		for _, f := range bad.Findings {
+			found = found || f.ID == id
+		}
+		if !found {
+			t.Errorf("vulnerable-app must trigger %s", id)
+		}
 	}
 	good, _ := Scan("../../../examples/secure-app")
 	if len(good.Findings) != 0 {

@@ -1,0 +1,9 @@
+services:
+  orders-api:
+    image: python:3.12-slim
+    working_dir: /app
+    volumes:
+      - ./server.py:/app/server.py:ro
+    command: sh -c "pip install -q flask && python /app/server.py"
+    ports:
+      - "8080:8080"

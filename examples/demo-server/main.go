@@ -1,4 +1,4 @@
-// Demo target for `zt-verify score` and `probe`. Run with -mode insecure|secure.
+// Demo target for `verifo score` and `probe`. Run with -mode insecure|secure.
 package main
 
 import (

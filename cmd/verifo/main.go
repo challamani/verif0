@@ -19,21 +19,21 @@ import (
 	"github.com/challamani/verif0/pkg/scoring"
 )
 
-const usage = `zt-verify - Zero Trust posture & vulnerability verification
+const usage = `verifo - Zero Trust posture & vulnerability verification
 
 Usage:
-  zt-verify scan  [--osv] [--kev] [--fail-on SEV] [--min-score N] [--format F] <path>...
-  zt-verify analyze [--fail-on SEV] <path>             Semgrep Java/AI rules (JSON)
-  zt-verify score --target URL [--protected /a,/b] [--require-mtls] [--min-score N] [--insecure] [--format F]
-  zt-verify host  [--root /] [gates]                 node hardening (sysctl, sshd, kubelet, docker, boot integrity)
-  zt-verify device --report posture.json [gates]     MDM/EDR device trust
-  zt-verify identity --issuer URL [--token JWT] [gates]   OIDC/JWKS + token claims
-  zt-verify cluster [--context C] [--namespace N] [--cosign-key K] [gates]   live Kubernetes audit
-  zt-verify network-path --source NS/POD --destination NS/POD --port N [--protocol TCP] [--context C]
-  zt-verify identity-impact --service-account NS/NAME [--context C]
-  zt-verify assess [paths...] [--target URL] [--host-root R] [--device-report F] [--issuer URL] [--cluster]
-                   [--cosign-key K] [--osv] [--kev] [gates]   one combined Zero Trust score
-  zt-verify probe --target URL --path /orders/{id} --token-a A --token-b B --resource-b ID [--insecure] [--format F]
+  verifo scan  [--osv] [--kev] [--fail-on SEV] [--min-score N] [--format F] <path>...
+  verifo analyze [--fail-on SEV] <path>             Semgrep Java/AI rules (JSON)
+  verifo score --target URL [--protected /a,/b] [--require-mtls] [--min-score N] [--insecure] [--format F]
+  verifo host  [--root /] [gates]                 node hardening (sysctl, sshd, kubelet, docker, boot integrity)
+  verifo device --report posture.json [gates]     MDM/EDR device trust
+  verifo identity --issuer URL [--token JWT] [gates]   OIDC/JWKS + token claims
+  verifo cluster [--context C] [--namespace N] [--cosign-key K] [gates]   live Kubernetes audit
+  verifo network-path --source NS/POD --destination NS/POD --port N [--protocol TCP] [--context C]
+  verifo identity-impact --service-account NS/NAME [--context C]
+  verifo assess [--target URL] [--host-root R] [--device-report F] [--issuer URL] [--cluster]
+                [--cosign-key K] [--osv] [--kev] [gates] [paths...]   one combined Zero Trust score
+  verifo probe --target URL --path /orders/{id} --token-a A --token-b B --resource-b ID [--insecure] [--format F]
 
 Gates: --fail-on SEV, --min-score N, --format F.
 Formats: table (default), json, sarif.
@@ -79,7 +79,7 @@ func run(ctx context.Context, args []string, out, errw io.Writer) int {
 	case "probe":
 		return cmdProbe(ctx, args[1:], out, errw)
 	case "version", "--version":
-		fmt.Fprintln(out, "zt-verify", version)
+		fmt.Fprintln(out, "verifo", version)
 		return 0
 	case "help", "-h", "--help":
 		fmt.Fprint(out, usage)

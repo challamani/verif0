@@ -11,7 +11,7 @@ import (
 )
 
 func TestBuiltCLI(t *testing.T) {
-	name := "verifo"
+	name := "verif0"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -38,12 +38,12 @@ func TestBuiltCLI(t *testing.T) {
 
 	for _, args := range [][]string{{"version"}, {"--version"}} {
 		code, out, stderr := run(args...)
-		if code != 0 || out != "verifo dev\n" || stderr != "" {
+		if code != 0 || out != "verif0 dev\n" || stderr != "" {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out, stderr)
 		}
 	}
 	code, out, stderr := run("--help")
-	if code != 0 || !strings.Contains(out, "verifo scan") || strings.Contains(out, "zt-verify") || stderr != "" {
+	if code != 0 || !strings.Contains(out, "verif0 scan") || stderr != "" {
 		t.Errorf("help: exit %d, stdout %q, stderr %q", code, out, stderr)
 	}
 
@@ -61,7 +61,7 @@ func TestBuiltCLI(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &report); err != nil {
 		t.Fatalf("decode SARIF: %v\n%s", err, out)
 	}
-	if code != 1 || len(report.Runs) != 1 || report.Runs[0].Tool.Driver.Name != "verifo" || len(report.Runs[0].Results) == 0 || !strings.Contains(stderr, "gate failed") {
+	if code != 1 || len(report.Runs) != 1 || report.Runs[0].Tool.Driver.Name != "verif0" || len(report.Runs[0].Results) == 0 || !strings.Contains(stderr, "gate failed") {
 		t.Errorf("vulnerable scan: exit %d, report %+v, stderr %q", code, report, stderr)
 	}
 

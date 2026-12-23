@@ -1,9 +1,9 @@
 # AGENTS.md
 
-Guidance for AI agents and contributors working on `verifo`.
+Guidance for AI agents and contributors working on `verif0`.
 
 ## Architecture
-Collectors (`pkg/collectors/*`) return `schema.Evidence` (findings + measured pillars). `pkg/scoring` is the only place that computes scores. `cmd/verifo` only wires flags, calls collectors, prints, and gates exit codes.
+Collectors (`pkg/collectors/*`) return `schema.Evidence` (findings + measured pillars). `pkg/scoring` is the only place that computes scores. `cmd/verif0` only wires flags, calls collectors, prints, and gates exit codes.
 
 ## Rules
 - Deterministic only; every finding must cite a standard (OWASP/NIST/CWE/CIS/SLSA).
@@ -20,7 +20,7 @@ Collectors (`pkg/collectors/*`) return `schema.Evidence` (findings + measured pi
 ## Commands
 - `make test` — `go vet` + unit tests
 - `make e2e` — build CLI, run demo servers, assert exit codes against examples
-- `make build` — `bin/verifo`
+- `make build` — `bin/verif0`
 
 ## Skills
 Playbooks in `skills/`: `add-scan-rule.md`, `add-runtime-check.md`, `run-locally.md`.

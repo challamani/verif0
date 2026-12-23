@@ -19,26 +19,26 @@ import (
 	"github.com/challamani/verif0/pkg/scoring"
 )
 
-const usage = `verifo - Zero Trust posture & vulnerability verification
+const usage = `verif0 - Zero Trust posture & vulnerability verification
 
 Usage:
-  verifo scan  [--osv] [--kev] [--fail-on SEV] [--min-score N] [--format F] <path>...
-  verifo analyze [--fail-on SEV] <path>             Semgrep Java/AI rules (JSON)
-  verifo score --target URL [--protected /a,/b] [--require-mtls] [--min-score N] [--insecure] [--format F]
-  verifo host  [--root /] [gates]                 node hardening (sysctl, sshd, kubelet, docker, boot integrity)
-  verifo device --report posture.json [gates]     MDM/EDR device trust
-  verifo identity --issuer URL [--token JWT] [gates]   OIDC/JWKS + token claims
-  verifo cluster [--context C] [--namespace N] [--cosign-key K] [gates]   live Kubernetes audit
-  verifo network-path --source NS/POD --destination NS/POD --port N [--protocol TCP] [--context C]
-  verifo identity-impact --service-account NS/NAME [--context C]
-  verifo assess [--target URL] [--host-root R] [--device-report F] [--issuer URL] [--cluster]
+  verif0 scan  [--osv] [--kev] [--fail-on SEV] [--min-score N] [--format F] <path>...
+  verif0 analyze [--fail-on SEV] <path>             Semgrep Java/AI rules (JSON)
+  verif0 score --target URL [--protected /a,/b] [--require-mtls] [--min-score N] [--insecure] [--format F]
+  verif0 host  [--root /] [gates]                 node hardening (sysctl, sshd, kubelet, docker, boot integrity)
+  verif0 device --report posture.json [gates]     MDM/EDR device trust
+  verif0 identity --issuer URL [--token JWT] [gates]   OIDC/JWKS + token claims
+  verif0 cluster [--context C] [--namespace N] [--cosign-key K] [gates]   live Kubernetes audit
+  verif0 network-path --source NS/POD --destination NS/POD --port N [--protocol TCP] [--context C]
+  verif0 identity-impact --service-account NS/NAME [--context C]
+  verif0 assess [--target URL] [--host-root R] [--device-report F] [--issuer URL] [--cluster]
                 [--cosign-key K] [--osv] [--kev] [gates] [paths...]   one combined Zero Trust score
-  verifo probe --target URL --path /orders/{id} --token-a A --token-b B --resource-b ID [--insecure] [--format F]
+  verif0 probe --target URL --path /orders/{id} --token-a A --token-b B --resource-b ID [--insecure] [--format F]
 
 Gates: --fail-on SEV, --min-score N, --format F.
 Formats: table (default), json, sarif.
 Exit codes: 0 pass (analysis commands: report complete), 1 gate failed (CI), 2 usage or runtime error.
-Env: ZT_TOKEN_A / ZT_TOKEN_B supply probe tokens.
+Env: VERIF0_TOKEN_A / VERIF0_TOKEN_B supply probe tokens; VERIF0_TOKEN supplies a sample identity token.
 `
 
 // set at release time via -ldflags "-X main.version=..."
@@ -79,7 +79,7 @@ func run(ctx context.Context, args []string, out, errw io.Writer) int {
 	case "probe":
 		return cmdProbe(ctx, args[1:], out, errw)
 	case "version", "--version":
-		fmt.Fprintln(out, "verifo", version)
+		fmt.Fprintln(out, "verif0", version)
 		return 0
 	case "help", "-h", "--help":
 		fmt.Fprint(out, usage)
@@ -166,8 +166,8 @@ func cmdProbe(ctx context.Context, args []string, out, errw io.Writer) int {
 	fs := newFlags("probe", errw)
 	target := fs.String("target", "", "base URL")
 	path := fs.String("path", "", "path template containing {id}")
-	tokA := fs.String("token-a", os.Getenv("ZT_TOKEN_A"), "tenant A bearer token")
-	tokB := fs.String("token-b", os.Getenv("ZT_TOKEN_B"), "tenant B bearer token")
+	tokA := fs.String("token-a", os.Getenv("VERIF0_TOKEN_A"), "tenant A bearer token")
+	tokB := fs.String("token-b", os.Getenv("VERIF0_TOKEN_B"), "tenant B bearer token")
 	resB := fs.String("resource-b", "", "object ID owned by tenant B")
 	insecure := fs.Bool("insecure", false, "skip server certificate verification (local demos only)")
 	format := fs.String("format", "table", "table|json|sarif")

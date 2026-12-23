@@ -1,4 +1,4 @@
-// Demo target for `verifo score` and `probe`. Run with -mode insecure|secure.
+// Demo target for `verif0 score` and `probe`. Run with -mode insecure|secure.
 package main
 
 import (

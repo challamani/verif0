@@ -1,6 +1,6 @@
-# verifo
+# verif0
 
-verifo checks selected Zero Trust and vulnerability risks in source code,
+verif0 checks selected Zero Trust and vulnerability risks in source code,
 running services, devices, Linux hosts and Kubernetes. Findings cite standards
 such as OWASP, NIST and CIS. Coverage is partial: a clean report or score is
 not proof of security or compliance. Test only systems and accounts you are
@@ -26,18 +26,15 @@ version containing the renamed command (ensure your Go binary directory is on
 `PATH`):
 
 ```bash
-go install github.com/challamani/verif0/cmd/verifo@latest
-verifo version
+go install github.com/challamani/verif0/cmd/verif0@latest
+verif0 version
 ```
 
-For the current source, run `make build` and use `bin/verifo`. Live Kubernetes
+For the current source, run `make build` and use `bin/verif0`. Live Kubernetes
 commands require `kubectl` and read access to the relevant resources. Image
 signature checks also require `cosign`; `analyze` requires Semgrep OSS 1.189.0
 on `PATH` (for example, `python3 -m pip install semgrep==1.189.0` in a virtual
 environment).
-
-The former `zt-verify` command and install path have been replaced by
-`verifo`; existing release binaries retain their original names.
 
 ## Quick start
 
@@ -45,12 +42,12 @@ From a source checkout, compare the bundled examples:
 
 ```bash
 make build
-bin/verifo scan examples/vulnerable-app  # findings; exit 1
-bin/verifo scan examples/secure-app      # clean; exit 0
+bin/verif0 scan examples/vulnerable-app  # findings; exit 1
+bin/verif0 scan examples/secure-app      # clean; exit 0
 ```
 
-Flags must precede positional paths. Use `verifo <command> --help` to display
-command flags. Examples below use placeholders for your own environment.
+Flags must precede positional paths. Use `verif0 <command> --help` to display
+command flags.
 
 ## Commands
 
@@ -72,9 +69,9 @@ command flags. Examples below use placeholders for your own environment.
 ### Code and dependencies
 
 ```bash
-verifo scan --fail-on high --format sarif ./app > scan.sarif
-verifo scan --osv --kev ./app  # --kev implies --osv; network access required
-verifo analyze --fail-on medium ./app > analysis.json
+verif0 scan --fail-on high --format sarif ./app > scan.sarif
+verif0 scan --osv --kev ./app  # --kev implies --osv; network access required
+verif0 analyze --fail-on medium ./app > analysis.json
 ```
 
 The regex source scanner recognizes `zt-ignore` on a line; it does not suppress
@@ -83,14 +80,14 @@ manifest or Semgrep findings.
 ### Services and identities
 
 ```bash
-verifo score --target https://staging.example.com --protected /admin --min-score 70
-verifo score --target https://staging.example.com --require-mtls
+verif0 score --target https://staging.example.com --protected /admin --min-score 70
+verif0 score --target https://staging.example.com --require-mtls
 
-# Supply authorized test tokens via ZT_TOKEN_A and ZT_TOKEN_B.
-verifo probe --target https://staging.example.com --path '/orders/{id}' --resource-b 42
+# Supply authorized test tokens via VERIF0_TOKEN_A and VERIF0_TOKEN_B.
+verif0 probe --target https://staging.example.com --path '/orders/{id}' --resource-b 42
 
-# Optionally supply a sample JWT via ZT_TOKEN.
-verifo identity --issuer https://idp.example.com --format json
+# Optionally supply a sample JWT via VERIF0_TOKEN.
+verif0 identity --issuer https://idp.example.com --format json
 ```
 
 `--token-a`, `--token-b` and `--token` are alternatives, but command-line
@@ -101,13 +98,13 @@ certificates.
 ### Hosts, devices and Kubernetes
 
 ```bash
-verifo host --root / --fail-on high
-verifo device --report device-posture.json --format json
-verifo cluster --context staging --namespace app --fail-on high
-verifo cluster --context staging --cosign-key cosign.pub
-verifo cluster --context staging --cosign-identity '.*@example\.com' --cosign-issuer https://issuer.example.com
-verifo network-path --context staging --source app/client --destination kube-system/dns --port 53 --protocol UDP
-verifo identity-impact --context staging --service-account app/backend
+verif0 host --root / --fail-on high
+verif0 device --report device-posture.json --format json
+verif0 cluster --context staging --namespace app --fail-on high
+verif0 cluster --context staging --cosign-key cosign.pub
+verif0 cluster --context staging --cosign-identity '.*@example\.com' --cosign-issuer https://issuer.example.com
+verif0 network-path --context staging --source app/client --destination kube-system/dns --port 53 --protocol UDP
+verif0 identity-impact --context staging --service-account app/backend
 ```
 
 Omit `--namespace` for a cluster-wide audit; a namespace-scoped audit excludes
@@ -116,7 +113,7 @@ cluster-scoped RBAC and cluster-wide sensor coverage.
 ### Combined assessment
 
 ```bash
-verifo assess --cluster --context staging --target https://staging.example.com \
+verif0 assess --cluster --context staging --target https://staging.example.com \
   --protected /admin --host-root / --device-report device-posture.json \
   --issuer https://idp.example.com --fail-on high --min-score 70 --format json ./app
 ```
@@ -156,7 +153,7 @@ access before storing or sharing them.
 - JWT signature verification, SPIFFE, effective Istio policy, complete CIS
   benchmarks and verified network reachability are not implemented. Host
   checks are Linux-only. See [ROADMAP.md](ROADMAP.md).
-- `.verifo.yaml` is an example only; the CLI does not load it or apply its
+- `.verif0.yaml` is an example only; the CLI does not load it or apply its
   gates, weights or suppressions.
 
 ## Development

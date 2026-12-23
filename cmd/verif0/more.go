@@ -74,7 +74,7 @@ func cmdDevice(_ context.Context, args []string, out, errw io.Writer) int {
 func cmdIdentity(ctx context.Context, args []string, out, errw io.Writer) int {
 	fs := newFlags("identity", errw)
 	issuer := fs.String("issuer", "", "OIDC issuer URL")
-	token := fs.String("token", os.Getenv("ZT_TOKEN"), "optional sample JWT for claim analysis (env ZT_TOKEN)")
+	token := fs.String("token", os.Getenv("VERIF0_TOKEN"), "sample JWT for claim analysis")
 	insecure := fs.Bool("insecure", false, "skip TLS verification (local demos only)")
 	g := addGates(fs, "high")
 	if err := fs.Parse(args); err != nil || *issuer == "" {
@@ -148,7 +148,7 @@ func cmdAssess(ctx context.Context, args []string, out, errw io.Writer) int {
 	hostRoot := fs.String("host-root", "", "audit node hardening under this root (use / for this host)")
 	devRep := fs.String("device-report", "", "device posture report JSON")
 	issuer := fs.String("issuer", "", "OIDC issuer to audit")
-	token := fs.String("token", os.Getenv("ZT_TOKEN"), "sample JWT for claim analysis")
+	token := fs.String("token", os.Getenv("VERIF0_TOKEN"), "sample JWT for claim analysis")
 	live := fs.Bool("cluster", false, "audit the live Kubernetes cluster via kubectl")
 	cf := addClusterFlags(fs)
 	g := addGates(fs, "none")

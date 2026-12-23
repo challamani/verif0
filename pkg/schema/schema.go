@@ -144,7 +144,7 @@ func WriteSARIF(w io.Writer, f []Finding) error {
 		"version": "2.1.0",
 		"$schema": "https://json.schemastore.org/sarif-2.1.0.json",
 		"runs": []any{map[string]any{
-			"tool":    map[string]any{"driver": map[string]any{"name": "verifo", "rules": rules}},
+			"tool":    map[string]any{"driver": map[string]any{"name": "verif0", "rules": rules}},
 			"results": results,
 		}},
 	}

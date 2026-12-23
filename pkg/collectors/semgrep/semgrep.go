@@ -88,7 +88,7 @@ func Analyze(ctx context.Context, run Runner, root string) (Report, error) {
 	if strings.TrimSpace(string(version)) != EngineVersion {
 		return report, fmt.Errorf("semgrep version %q is unsupported; require %s", strings.TrimSpace(string(version)), EngineVersion)
 	}
-	dir, err := os.MkdirTemp("", "verifo-semgrep-")
+	dir, err := os.MkdirTemp("", "verif0-semgrep-")
 	if err != nil {
 		return report, fmt.Errorf("create rule directory: %w", err)
 	}

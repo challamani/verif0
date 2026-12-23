@@ -20,7 +20,7 @@ type FindingRecord struct {
 	Message     string `json:"message"`
 }
 
-// Suppression represents an explicit, time-bound exception in .zt-verify.yaml.
+// Suppression represents an explicit, time-bound exception in .verifo.yaml.
 type Suppression struct {
 	RuleID   string `yaml:"rule_id" json:"rule_id"`
 	Resource string `yaml:"resource" json:"resource"`

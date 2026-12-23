@@ -1,4 +1,4 @@
-# Intentionally vulnerable sample for validating `zt-verify scan`. Never deploy.
+# Intentionally vulnerable sample for validating `verifo scan`. Never deploy.
 import hashlib
 import subprocess
 
